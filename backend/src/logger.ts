@@ -1,7 +1,7 @@
-import "dotenv/config";
 import pino from "pino";
+import { env } from "./config/env";
 
 export const logger = pino({
   name: "togglehub",
-  level: process.env.LOG_LEVEL ?? "info",
+  level: env.LOG_LEVEL,
 });
