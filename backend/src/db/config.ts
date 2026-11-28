@@ -6,4 +6,5 @@ export const databaseConfig = {
   database: process.env.POSTGRES_DB ?? "togglehub",
   user: process.env.POSTGRES_USER ?? "togglehub",
   password: process.env.POSTGRES_PASSWORD ?? "togglehub_dev",
+  ssl: false,
 };
