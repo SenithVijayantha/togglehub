@@ -6,9 +6,18 @@ import { featureFlags } from "./feature-flags";
 import { flagConfigurations } from "./flag-configurations";
 import { apiKeys } from "./api-keys";
 import { evaluationLogs } from "./evaluation-logs";
+import { refreshSessions } from "./refresh-sessions";
 
 export const usersRelations = relations(users, ({ many }) => ({
   projects: many(projects),
+  refreshSessions: many(refreshSessions),
+}));
+
+export const refreshSessionsRelations = relations(refreshSessions, ({ one }) => ({
+  user: one(users, {
+    fields: [refreshSessions.userId],
+    references: [users.id],
+  }),
 }));
 
 export const projectsRelations = relations(projects, ({ one, many }) => ({
