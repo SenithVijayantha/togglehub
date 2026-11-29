@@ -15,6 +15,13 @@
       "when": 1795879725311,
       "tag": "0001_auth_refresh_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795937787115,
+      "tag": "0002_project_management",
+      "breakpoints": true
     }
   ]
 }
