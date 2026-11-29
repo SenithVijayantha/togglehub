@@ -2,8 +2,10 @@ import express from "express";
 import { pinoHttp } from "pino-http";
 import { logger } from "./logger";
 import authRouter from "./modules/auth/auth.route";
+import projectsRouter from "./modules/projects/projects.route";
 
 const app = express();
+
 app.use(pinoHttp({
   logger,
   serializers: {
@@ -24,8 +26,12 @@ app.use(pinoHttp({
     return "info";
   },
 }));
+
 const apiV1 = express.Router();
+
 apiV1.use("/auth", authRouter);
+apiV1.use("/projects", projectsRouter);
+
 apiV1.use(express.json());
 
 apiV1.get("/health", (_request, response) => {
