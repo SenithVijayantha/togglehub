@@ -16,6 +16,7 @@ const rateLimitOptions = {
 };
 
 const loginLimit = rateLimit({ ...rateLimitOptions, limit: 20 });
+const logoutLimit = rateLimit({ ...rateLimitOptions, limit: 20 });
 const registrationLimit = rateLimit({ ...rateLimitOptions, limit: 10 });
 const json = express.json({ limit: "16kb" });
 const cookies = cookieParser();
@@ -51,7 +52,13 @@ authRouter.post(
   controller.login,
 );
 authRouter.post("/refresh", requireTrustedOrigin, cookies, controller.refresh);
-authRouter.post("/logout", requireTrustedOrigin, cookies, controller.logout);
+authRouter.post(
+  "/logout",
+  logoutLimit,
+  requireTrustedOrigin,
+  cookies,
+  controller.logout,
+);
 authRouter.get("/me", requireAuthentication, controller.me);
 
 const handleAuthError: ErrorRequestHandler = (
@@ -83,7 +90,10 @@ const handleAuthError: ErrorRequestHandler = (
   // Drizzle error messages can contain query parameters. Log only the SQLSTATE.
   const cause = error instanceof Error && error.cause ? error.cause : error;
   if (cause instanceof DatabaseError) {
-    const reason = cause.code === "28P01" ? "PostgreSQL rejected the database credentials" : "PostgreSQL query failed";
+    const reason =
+      cause.code === "28P01"
+        ? "PostgreSQL rejected the database credentials"
+        : "PostgreSQL query failed";
     response.err = new Error(`${reason} (SQLSTATE ${cause.code})`);
   }
   response.status(500).json({ error: "Authentication request failed" });
