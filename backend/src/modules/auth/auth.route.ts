@@ -2,6 +2,7 @@ import cookieParser from "cookie-parser";
 import cors from "cors";
 import express, { type ErrorRequestHandler } from "express";
 import { rateLimit } from "express-rate-limit";
+import { DatabaseError } from "pg";
 import { env } from "../../config/env";
 import * as controller from "./auth.controller";
 import { requireAuthentication, requireTrustedOrigin } from "./auth.middleware";
@@ -78,6 +79,12 @@ const handleAuthError: ErrorRequestHandler = (
   if (type === "encoding.unsupported" || type === "charset.unsupported") {
     response.status(415).json({ error: "Unsupported request encoding" });
     return;
+  }
+  // Drizzle error messages can contain query parameters. Log only the SQLSTATE.
+  const cause = error instanceof Error && error.cause ? error.cause : error;
+  if (cause instanceof DatabaseError) {
+    const reason = cause.code === "28P01" ? "PostgreSQL rejected the database credentials" : "PostgreSQL query failed";
+    response.err = new Error(`${reason} (SQLSTATE ${cause.code})`);
   }
   response.status(500).json({ error: "Authentication request failed" });
 };
