@@ -1,6 +1,7 @@
 import express from "express";
 import { pinoHttp } from "pino-http";
 import { logger } from "./logger";
+import authRouter from "./modules/auth/auth.route";
 
 const app = express();
 app.use(pinoHttp({
@@ -23,9 +24,9 @@ app.use(pinoHttp({
     return "info";
   },
 }));
-app.use(express.json());
-
 const apiV1 = express.Router();
+apiV1.use("/auth", authRouter);
+apiV1.use(express.json());
 
 apiV1.get("/health", (_request, response) => {
   response.json({ status: "ok" });

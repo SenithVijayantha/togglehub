@@ -33,7 +33,7 @@ test("valid configuration uses defaults and is frozen", () => {
       PORT: 3000,
       DATABASE_URL: databaseUrl,
       JWT_SECRET: jwtSecret,
-      JWT_EXPIRES_IN: "1h",
+      JWT_EXPIRES_IN: "15m",
       CORS_ORIGIN: "http://localhost:5173",
       LOG_LEVEL: "info",
     },
