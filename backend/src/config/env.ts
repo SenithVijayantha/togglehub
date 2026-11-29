@@ -16,9 +16,9 @@ const envSchema = z.object({
   JWT_SECRET: z.string({ error: "is required" }).refine((value) => value.trim().length >= 32, {
     error: "must be at least 32 characters after trimming surrounding whitespace",
   }),
-  JWT_EXPIRES_IN: z.string().regex(/^[1-9]\d*[smhdw]$/, {
-    error: "must be a positive duration with a unit (s, m, h, d, or w)",
-  }).default("1h"),
+  JWT_EXPIRES_IN: z.string().regex(/^(?:[1-9]|[1-9]\d|[1-8]\d\d|900)s$|^(?:[1-9]|1[0-5])m$/, {
+    error: "must be a duration from 1s to 900s or 1m to 15m",
+  }).default("15m"),
   CORS_ORIGIN: z.string().refine((value) => {
     return /^https?:\/\/[^\s@/?#\\]+\/?$/i.test(value) && URL.canParse(value);
   }, { error: "must be an HTTP or HTTPS origin, such as https://app.example.com" })
