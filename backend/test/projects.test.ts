@@ -1,10 +1,26 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import express from "express";
 import type { Express } from "express";
 import pg from "pg";
 import request from "supertest";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  apiKeyFormat,
+  generateApiKey,
+  hashApiKey,
+} from "../src/modules/api-keys/api-keys.crypto";
+
+it("generates independent 32-byte credentials and hashes the entire prefixed key", () => {
+  const { key, keyPrefix, keyHash } = generateApiKey();
+  expect(key).toMatch(apiKeyFormat);
+  expect(Buffer.from(key.slice(3), "base64url")).toHaveLength(32);
+  expect(key.startsWith(keyPrefix)).toBe(true);
+  expect(keyHash).toBe(createHash("sha256").update(key).digest("hex"));
+  expect(hashApiKey(keyPrefix)).not.toBe(keyHash);
+  expect(generateApiKey().key).not.toBe(key);
+});
 
 const adminUrl = process.env.AUTH_TEST_DATABASE_URL;
 const base = "/api/v1/projects";
@@ -21,8 +37,14 @@ describe.skipIf(!adminUrl)("project management with PostgreSQL", () => {
 
   async function authenticate(email: string) {
     const credentials = { email, password: "only a test password" };
-    await request(app).post("/api/v1/auth/register").send({ ...credentials, name: "Tester" }).expect(201);
-    const login = await request(app).post("/api/v1/auth/login").send(credentials).expect(200);
+    await request(app)
+      .post("/api/v1/auth/register")
+      .send({ ...credentials, name: "Tester" })
+      .expect(201);
+    const login = await request(app)
+      .post("/api/v1/auth/login")
+      .send(credentials)
+      .expect(200);
     return "Bearer " + login.body.accessToken;
   }
 
@@ -56,54 +78,271 @@ describe.skipIf(!adminUrl)("project management with PostgreSQL", () => {
   });
 
   async function createProject(token: string) {
-    const response = await request(app).post(base).set("Authorization", token).send({ name: "Checkout" }).expect(201);
+    const response = await request(app)
+      .post(base)
+      .set("Authorization", token)
+      .send({ name: "Checkout" })
+      .expect(201);
     return response.body.project;
   }
 
+  describe("environment API keys", () => {
+    const collection = (projectId: string, environmentId: string) =>
+      base + "/" + projectId + "/environments/" + environmentId + "/api-keys";
+
+    it("stores a digest, authenticates within the environment and preserves the first revocation", async () => {
+      const project = await createProject(owner);
+      const environmentId = project.environments[0].id;
+      const path = collection(project.id, environmentId);
+      const create = (name: string) =>
+        request(app)
+          .post(path)
+          .set("Authorization", owner)
+          .send({ name })
+          .expect(201);
+      const first = await create(" Production ");
+      const { key, apiKey } = first.body;
+      expect(first.headers["cache-control"]).toBe("no-store");
+      expect(key).toMatch(/^th_[A-Za-z0-9_-]{43}$/);
+      expect(apiKey).toEqual({
+        id: expect.any(String),
+        name: "Production",
+        keyPrefix: key.slice(0, 11),
+        environmentId,
+        createdAt: expect.any(String),
+        revokedAt: null,
+        expiresAt: null,
+      });
+      const stored = (
+        await pool.query("select * from api_keys where id=$1", [apiKey.id])
+      ).rows[0];
+      expect(stored.key_hash).toBe(
+        createHash("sha256").update(key).digest("hex"),
+      );
+      expect(JSON.stringify(stored)).not.toContain(key);
+      const second = await create("Worker");
+      expect(second.body.key).not.toBe(key);
+      await request(app)
+        .get(path + "?limit=1&page=2")
+        .set("Authorization", owner)
+        .expect(200, { apiKeys: [second.body.apiKey] });
+      await request(app).get(path).set("X-API-Key", key).expect(401);
+
+      const auth = express();
+      const {
+        requireApiKeyAuthentication,
+      } = require("../dist/modules/api-keys/api-keys.middleware");
+      auth.post("/", express.json(), requireApiKeyAuthentication, (req, res) =>
+        res.json(req.apiKeyAuth),
+      );
+      await request(auth)
+        .post("/")
+        .set("X-API-Key", key)
+        .send({ projectId: randomUUID() })
+        .expect(200, {
+          apiKeyId: apiKey.id,
+          projectId: project.id,
+          environmentId,
+        });
+      const denied = { error: "Authentication required" };
+      await request(auth)
+        .post("/")
+        .query({ key })
+        .send({ key })
+        .set("Authorization", owner)
+        .expect(401, denied);
+      for (const header of [
+        "bad",
+        "th_" + "A".repeat(43),
+        [key, key],
+        key + "," + key,
+      ]) {
+        await request(auth)
+          .post("/")
+          .set({ "X-API-Key": header })
+          .expect(401, denied);
+      }
+      const item = "/api/v1/api-keys/" + apiKey.id;
+      await request(app).delete(item).set("Authorization", other).expect(404);
+      await request(app).delete(item).expect(401);
+      const revoke = () =>
+        request(app).delete(item).set("Authorization", owner).expect(204);
+      await Promise.all([revoke(), revoke()]);
+      await request(auth).post("/").set("X-API-Key", key).expect(401, denied);
+      const list = () =>
+        request(app).get(path).set("Authorization", owner).expect(200);
+      const revoked = (await list()).body.apiKeys[0];
+      expect(revoked).toEqual({ ...apiKey, revokedAt: expect.any(String) });
+      await revoke();
+      expect((await list()).body.apiKeys[0]).toEqual(revoked);
+      await pool.query("update api_keys set expires_at=now() where id=$1", [
+        second.body.apiKey.id,
+      ]);
+      await request(auth)
+        .post("/")
+        .set("X-API-Key", second.body.key)
+        .expect(401, denied);
+    });
+
+    it("validates inputs and scopes collection access to the owner, project and environment", async () => {
+      const project = await createProject(owner);
+      const another = await createProject(owner);
+      const environmentId = project.environments[0].id;
+      const path = collection(project.id, environmentId);
+      for (const [url, token, status] of [
+        [path, "", 401],
+        [path, other, 404],
+        [collection(another.id, environmentId), owner, 404],
+        [collection("invalid", environmentId), owner, 400],
+        [collection(project.id, "invalid"), owner, 400],
+      ] as const) {
+        await request(app)
+          .post(url)
+          .set("Authorization", token)
+          .send({ name: "test" })
+          .expect(status);
+        await request(app).get(url).set("Authorization", token).expect(status);
+      }
+      for (const input of [
+        {},
+        { name: "  " },
+        { name: "a".repeat(101) },
+        { name: "API", keyHash: "extra" },
+      ]) {
+        await request(app)
+          .post(path)
+          .set("Authorization", owner)
+          .send(input)
+          .expect(400);
+      }
+      await request(app)
+        .get(path + "?limit=0")
+        .set("Authorization", owner)
+        .expect(400);
+      await request(app)
+        .get(path)
+        .set("Authorization", owner)
+        .expect(200, { apiKeys: [] });
+      await request(app)
+        .delete("/api/v1/api-keys/" + randomUUID())
+        .set("Authorization", owner)
+        .expect(404);
+    });
+  });
+
   describe("feature flag management", () => {
-    const input = { key: "new-checkout", name: "New Checkout", description: "Checkout preview" };
+    const input = {
+      key: "new-checkout",
+      name: "New Checkout",
+      description: "Checkout preview",
+    };
     const collection = (id: string) => base + "/" + id + "/flags";
     const item = (id: string) => "/api/v1/flags/" + id;
     const createFlag = (projectId: string, key = input.key) =>
-      request(app).post(collection(projectId)).set("Authorization", owner).send({ ...input, key });
+      request(app)
+        .post(collection(projectId))
+        .set("Authorization", owner)
+        .send({ ...input, key });
 
     it("creates, lists and retrieves flags with ordered environment configurations", async () => {
       const project = await createProject(owner);
       const path = collection(project.id);
-      await request(app).get(path).set("Authorization", owner).expect(200, { flags: [] });
+      await request(app)
+        .get(path)
+        .set("Authorization", owner)
+        .expect(200, { flags: [] });
       const first = await createFlag(project.id).expect(201);
       await createFlag(project.id, "alpha_flag").expect(201);
       await createFlag(project.id).expect(409);
       const secondProject = await createProject(owner);
       await createFlag(secondProject.id).expect(201);
 
-      const response = await request(app).get(path).set("Authorization", owner).expect(200);
-      expect(response.body.flags.map((flag: { key: string }) => flag.key)).toEqual(["alpha_flag", input.key]);
-      const detail = await request(app).get(item(first.body.flag.id)).set("Authorization", owner).expect(200);
+      const response = await request(app)
+        .get(path)
+        .set("Authorization", owner)
+        .expect(200);
+      expect(
+        response.body.flags.map((flag: { key: string }) => flag.key),
+      ).toEqual(["alpha_flag", input.key]);
+      const detail = await request(app)
+        .get(item(first.body.flag.id))
+        .set("Authorization", owner)
+        .expect(200);
       expect(detail.body.flag).toEqual(response.body.flags[1]);
-      expect(detail.body.flag).toMatchObject({ ...input, projectId: project.id });
-      const ids = project.environments.map((environment: { id: string }) => environment.id).sort();
-      expect(detail.body.flag.configurations).toEqual(ids.map((environmentId: string) =>
-        expect.objectContaining({ environmentId, flagId: first.body.flag.id, projectId: project.id, enabled: false })));
+      expect(detail.body.flag).toMatchObject({
+        ...input,
+        projectId: project.id,
+      });
+      const ids = project.environments
+        .map((environment: { id: string }) => environment.id)
+        .sort();
+      expect(detail.body.flag.configurations).toEqual(
+        ids.map((environmentId: string) =>
+          expect.objectContaining({
+            environmentId,
+            flagId: first.body.flag.id,
+            projectId: project.id,
+            enabled: false,
+          }),
+        ),
+      );
     });
 
     it("validates IDs and bodies and only permits metadata edits", async () => {
       const project = await createProject(owner);
       const path = collection(project.id);
-      for (const body of [{ ...input, key: "New Checkout" }, { ...input, name: " " }, { ...input, ownerId: project.ownerId }]) {
-        await request(app).post(path).set("Authorization", owner).send(body).expect(400);
+      for (const body of [
+        { ...input, key: "New Checkout" },
+        { ...input, name: " " },
+        { ...input, ownerId: project.ownerId },
+      ]) {
+        await request(app)
+          .post(path)
+          .set("Authorization", owner)
+          .send(body)
+          .expect(400);
       }
-      await request(app).get(collection("invalid")).set("Authorization", owner).expect(400);
-      await request(app).get(item("invalid")).set("Authorization", owner).expect(400);
+      await request(app)
+        .get(collection("invalid"))
+        .set("Authorization", owner)
+        .expect(400);
+      await request(app)
+        .get(item("invalid"))
+        .set("Authorization", owner)
+        .expect(400);
       const created = (await createFlag(project.id).expect(201)).body.flag;
       const flagPath = item(created.id);
-      for (const body of [{}, { key: "changed" }, { enabled: true }, { projectId: project.id }]) {
-        await request(app).patch(flagPath).set("Authorization", owner).send(body).expect(400);
+      for (const body of [
+        {},
+        { key: "changed" },
+        { enabled: true },
+        { projectId: project.id },
+      ]) {
+        await request(app)
+          .patch(flagPath)
+          .set("Authorization", owner)
+          .send(body)
+          .expect(400);
       }
-      const result = await request(app).patch(flagPath).set("Authorization", owner).send({ name: "Updated" }).expect(200);
-      expect(result.body.flag).toMatchObject({ id: created.id, key: input.key, name: "Updated", description: input.description });
-      expect(Date.parse(result.body.flag.updatedAt)).toBeGreaterThan(Date.parse(created.updatedAt));
-      const cleared = await request(app).patch(flagPath).set("Authorization", owner).send({ description: null }).expect(200);
+      const result = await request(app)
+        .patch(flagPath)
+        .set("Authorization", owner)
+        .send({ name: "Updated" })
+        .expect(200);
+      expect(result.body.flag).toMatchObject({
+        id: created.id,
+        key: input.key,
+        name: "Updated",
+        description: input.description,
+      });
+      expect(Date.parse(result.body.flag.updatedAt)).toBeGreaterThan(
+        Date.parse(created.updatedAt),
+      );
+      const cleared = await request(app)
+        .patch(flagPath)
+        .set("Authorization", owner)
+        .send({ description: null })
+        .expect(200);
       expect(cleared.body.flag.description).toBeNull();
     });
 
@@ -112,16 +351,39 @@ describe.skipIf(!adminUrl)("project management with PostgreSQL", () => {
       const path = collection(project.id);
       const flag = (await createFlag(project.id).expect(201)).body.flag;
       const flagPath = item(flag.id);
-      for (const [token, status] of [["", 401], [other, 404]] as const) {
-        await request(app).post(path).set("Authorization", token).send(input).expect(status);
+      for (const [token, status] of [
+        ["", 401],
+        [other, 404],
+      ] as const) {
+        await request(app)
+          .post(path)
+          .set("Authorization", token)
+          .send(input)
+          .expect(status);
         await request(app).get(path).set("Authorization", token).expect(status);
-        await request(app).get(flagPath).set("Authorization", token).expect(status);
-        await request(app).patch(flagPath).set("Authorization", token).send({ name: "Other" }).expect(status);
-        await request(app).delete(flagPath).set("Authorization", token).expect(status);
-        await request(app).patch(flagPath + "/environments/" + project.environments[0].id)
-          .set("Authorization", token).send({ enabled: true }).expect(status);
+        await request(app)
+          .get(flagPath)
+          .set("Authorization", token)
+          .expect(status);
+        await request(app)
+          .patch(flagPath)
+          .set("Authorization", token)
+          .send({ name: "Other" })
+          .expect(status);
+        await request(app)
+          .delete(flagPath)
+          .set("Authorization", token)
+          .expect(status);
+        await request(app)
+          .patch(flagPath + "/environments/" + project.environments[0].id)
+          .set("Authorization", token)
+          .send({ enabled: true })
+          .expect(status);
       }
-      await request(app).get(item(randomUUID())).set("Authorization", owner).expect(404);
+      await request(app)
+        .get(item(randomUUID()))
+        .set("Authorization", owner)
+        .expect(404);
     });
 
     it("sets a boolean state idempotently and isolates projects and environments", async () => {
@@ -129,62 +391,141 @@ describe.skipIf(!adminUrl)("project management with PostgreSQL", () => {
       const another = await createProject(owner);
       const flag = (await createFlag(project.id).expect(201)).body.flag;
       const path = item(flag.id);
-      const patch = (id: string, body: object) => request(app).patch(path + "/environments/" + id)
-        .set("Authorization", owner).send(body);
+      const patch = (id: string, body: object) =>
+        request(app)
+          .patch(path + "/environments/" + id)
+          .set("Authorization", owner)
+          .send(body);
       const environmentId = project.environments[0].id;
       await patch("invalid", { enabled: true }).expect(400);
       await patch(randomUUID(), { enabled: true }).expect(404);
       await patch(another.environments[0].id, { enabled: true }).expect(404);
-      for (const body of [{}, { enabled: "true" }, { enabled: false, key: "extra" }]) {
+      for (const body of [
+        {},
+        { enabled: "true" },
+        { enabled: false, key: "extra" },
+      ]) {
         await patch(environmentId, body).expect(400);
       }
       const enabled = await patch(environmentId, { enabled: true }).expect(200);
-      expect(enabled.body.configuration).toMatchObject({ enabled: true, environmentId, flagId: flag.id });
+      expect(enabled.body.configuration).toMatchObject({
+        enabled: true,
+        environmentId,
+        flagId: flag.id,
+      });
       await patch(environmentId, { enabled: true }).expect(200, enabled.body);
-      const detail = await request(app).get(path).set("Authorization", owner).expect(200);
-      expect(detail.body.flag.configurations.filter((c: { enabled: boolean }) => c.enabled)).toEqual([enabled.body.configuration]);
-      const disabled = await patch(environmentId, { enabled: false }).expect(200);
+      const detail = await request(app)
+        .get(path)
+        .set("Authorization", owner)
+        .expect(200);
+      expect(
+        detail.body.flag.configurations.filter(
+          (c: { enabled: boolean }) => c.enabled,
+        ),
+      ).toEqual([enabled.body.configuration]);
+      const disabled = await patch(environmentId, { enabled: false }).expect(
+        200,
+      );
       expect(disabled.body.configuration.enabled).toBe(false);
-      expect(Date.parse(disabled.body.configuration.updatedAt)).toBeGreaterThan(Date.parse(enabled.body.configuration.updatedAt));
+      expect(Date.parse(disabled.body.configuration.updatedAt)).toBeGreaterThan(
+        Date.parse(enabled.body.configuration.updatedAt),
+      );
     });
 
     it("deletes configurations and retains evaluation history", async () => {
       const project = await createProject(owner);
       const flag = (await createFlag(project.id).expect(201)).body.flag;
-      await pool.query(`insert into evaluation_logs
+      await pool.query(
+        `insert into evaluation_logs
         (project_id, configuration_id, flag_key, environment_key, enabled, reason)
         select project_id, id, $2, 'production', false, 'FLAG_DISABLED' from flag_configurations
-        where flag_id = $1 and environment_id = $3`, [flag.id, flag.key, project.environments.find((e: { key: string }) => e.key === "production").id]);
-      await request(app).delete(item(flag.id)).set("Authorization", owner).expect(204);
-      await request(app).delete(item(flag.id)).set("Authorization", owner).expect(404);
-      expect((await pool.query("select id from flag_configurations where flag_id=$1", [flag.id])).rows).toEqual([]);
-      expect((await pool.query("select configuration_id, flag_key from evaluation_logs where project_id=$1", [project.id])).rows)
-        .toEqual([{ configuration_id: null, flag_key: flag.key }]);
+        where flag_id = $1 and environment_id = $3`,
+        [
+          flag.id,
+          flag.key,
+          project.environments.find(
+            (e: { key: string }) => e.key === "production",
+          ).id,
+        ],
+      );
+      await request(app)
+        .delete(item(flag.id))
+        .set("Authorization", owner)
+        .expect(204);
+      await request(app)
+        .delete(item(flag.id))
+        .set("Authorization", owner)
+        .expect(404);
+      expect(
+        (
+          await pool.query(
+            "select id from flag_configurations where flag_id=$1",
+            [flag.id],
+          )
+        ).rows,
+      ).toEqual([]);
+      expect(
+        (
+          await pool.query(
+            "select configuration_id, flag_key from evaluation_logs where project_id=$1",
+            [project.id],
+          )
+        ).rows,
+      ).toEqual([{ configuration_id: null, flag_key: flag.key }]);
     });
 
     it("rolls back a flag when configuration initialization fails", async () => {
       const project = await createProject(owner);
-      await pool.query("alter table flag_configurations add constraint fail_initialization check (enabled) not valid");
+      await pool.query(
+        "alter table flag_configurations add constraint fail_initialization check (enabled) not valid",
+      );
       try {
         await createFlag(project.id).expect(500);
-        expect((await pool.query("select id from feature_flags where project_id=$1", [project.id])).rows).toEqual([]);
+        expect(
+          (
+            await pool.query(
+              "select id from feature_flags where project_id=$1",
+              [project.id],
+            )
+          ).rows,
+        ).toEqual([]);
       } finally {
-        await pool.query("alter table flag_configurations drop constraint fail_initialization");
+        await pool.query(
+          "alter table flag_configurations drop constraint fail_initialization",
+        );
       }
     });
 
     it("maintains one configuration per environment during concurrent creation", async () => {
       const project = await createProject(owner);
       const responses = await Promise.all([
-        createFlag(project.id), createFlag(project.id),
-        request(app).post(base + "/" + project.id + "/environments").set("Authorization", owner).send({ name: "Preview" }),
+        createFlag(project.id),
+        createFlag(project.id),
+        request(app)
+          .post(base + "/" + project.id + "/environments")
+          .set("Authorization", owner)
+          .send({ name: "Preview" }),
       ]);
-      expect(responses.slice(0, 2).map(r => r.status).sort()).toEqual([201, 409]);
+      expect(
+        responses
+          .slice(0, 2)
+          .map((r) => r.status)
+          .sort(),
+      ).toEqual([201, 409]);
       expect(responses[2].status).toBe(201);
-      const result = await request(app).get(collection(project.id)).set("Authorization", owner).expect(200);
+      const result = await request(app)
+        .get(collection(project.id))
+        .set("Authorization", owner)
+        .expect(200);
       expect(result.body.flags).toHaveLength(1);
-      const ids = [...project.environments, responses[2].body.environment].map(e => e.id).sort();
-      expect(result.body.flags[0].configurations).toEqual(ids.map(environmentId => expect.objectContaining({ environmentId, enabled: false })));
+      const ids = [...project.environments, responses[2].body.environment]
+        .map((e) => e.id)
+        .sort();
+      expect(result.body.flags[0].configurations).toEqual(
+        ids.map((environmentId) =>
+          expect.objectContaining({ environmentId, enabled: false }),
+        ),
+      );
     });
   });
 
@@ -193,26 +534,67 @@ describe.skipIf(!adminUrl)("project management with PostgreSQL", () => {
     const project = await createProject(owner);
     const second = await createProject(other);
     expect(second.key).not.toBe(project.key);
-    expect(project.environments.map((item: { key: string }) => item.key).sort()).toEqual(["development", "production", "staging"]);
+    expect(
+      project.environments.map((item: { key: string }) => item.key).sort(),
+    ).toEqual(["development", "production", "staging"]);
     const path = base + "/" + project.id;
-    const list = await request(app).get(base + "?limit=1").set("Authorization", other).expect(200);
-    expect(list.body.projects.map((item: { id: string }) => item.id)).toEqual([second.id]);
+    const list = await request(app)
+      .get(base + "?limit=1")
+      .set("Authorization", other)
+      .expect(200);
+    expect(list.body.projects.map((item: { id: string }) => item.id)).toEqual([
+      second.id,
+    ]);
     await request(app).get(path).set("Authorization", other).expect(404);
-    await request(app).patch(path).set("Authorization", other).send({ name: "No" }).expect(404);
+    await request(app)
+      .patch(path)
+      .set("Authorization", other)
+      .send({ name: "No" })
+      .expect(404);
     await request(app).delete(path).set("Authorization", other).expect(404);
-    await request(app).post(base).set("Authorization", owner).send({ name: "X", ownerId: second.ownerId }).expect(400);
-    const updated = await request(app).patch(path).set("Authorization", owner).send({ name: "Cart", description: "Web" }).expect(200);
-    expect(updated.body.project).toMatchObject({ key: project.key, name: "Cart", description: "Web" });
+    await request(app)
+      .post(base)
+      .set("Authorization", owner)
+      .send({ name: "X", ownerId: second.ownerId })
+      .expect(400);
+    const updated = await request(app)
+      .patch(path)
+      .set("Authorization", owner)
+      .send({ name: "Cart", description: "Web" })
+      .expect(200);
+    expect(updated.body.project).toMatchObject({
+      key: project.key,
+      name: "Cart",
+      description: "Web",
+    });
     await request(app).get(path).set("Authorization", owner).expect(200);
     await request(app).delete(path).set("Authorization", owner).expect(204);
-    expect((await pool.query("select id from environments where project_id=$1", [project.id])).rows).toHaveLength(0);
+    expect(
+      (
+        await pool.query("select id from environments where project_id=$1", [
+          project.id,
+        ])
+      ).rows,
+    ).toHaveLength(0);
   });
 
   it("rolls back the project if inserting a default environment fails", async () => {
-    await pool.query("alter table environments add constraint fail_default check (key <> 'staging') not valid");
+    await pool.query(
+      "alter table environments add constraint fail_default check (key <> 'staging') not valid",
+    );
     try {
-      await request(app).post(base).set("Authorization", owner).send({ name: "Rollback probe" }).expect(500);
-      expect((await pool.query("select id from projects where name='Rollback probe'")).rows).toHaveLength(0);
+      await request(app)
+        .post(base)
+        .set("Authorization", owner)
+        .send({ name: "Rollback probe" })
+        .expect(500);
+      expect(
+        (
+          await pool.query(
+            "select id from projects where name='Rollback probe'",
+          )
+        ).rows,
+      ).toHaveLength(0);
     } finally {
       await pool.query("alter table environments drop constraint fail_default");
     }
@@ -224,32 +606,75 @@ describe.skipIf(!adminUrl)("project management with PostgreSQL", () => {
     const path = base + "/" + first.id + "/environments";
     const another = base + "/" + second.id + "/environments";
     const input = { name: "QA West", description: "Preview" };
-    const result = await request(app).post(path).set("Authorization", owner).send(input).expect(201);
+    const result = await request(app)
+      .post(path)
+      .set("Authorization", owner)
+      .send(input)
+      .expect(201);
     const environment = result.body.environment;
     expect(environment.key).toBe("qa-west");
-    await request(app).post(path).set("Authorization", owner).send(input).expect(409);
-    await request(app).post(another).set("Authorization", owner).send(input).expect(201);
+    await request(app)
+      .post(path)
+      .set("Authorization", owner)
+      .send(input)
+      .expect(409);
+    await request(app)
+      .post(another)
+      .set("Authorization", owner)
+      .send(input)
+      .expect(201);
     await request(app).get(path).set("Authorization", owner).expect(200);
     const item = path + "/" + environment.id;
     await request(app).get(item).set("Authorization", owner).expect(200);
     await request(app).get(item).set("Authorization", other).expect(404);
     await request(app).delete(item).set("Authorization", other).expect(404);
-    await request(app).delete(another + "/" + environment.id).set("Authorization", owner).expect(404);
-    await request(app).patch(item).set("Authorization", owner).send({ key: "new" }).expect(400);
-    const edit = await request(app).patch(item).set("Authorization", owner).send({ name: "QA", description: null }).expect(200);
-    expect(edit.body.environment).toMatchObject({ key: "qa-west", name: "QA", description: null });
+    await request(app)
+      .delete(another + "/" + environment.id)
+      .set("Authorization", owner)
+      .expect(404);
+    await request(app)
+      .patch(item)
+      .set("Authorization", owner)
+      .send({ key: "new" })
+      .expect(400);
+    const edit = await request(app)
+      .patch(item)
+      .set("Authorization", owner)
+      .send({ name: "QA", description: null })
+      .expect(200);
+    expect(edit.body.environment).toMatchObject({
+      key: "qa-west",
+      name: "QA",
+      description: null,
+    });
     await request(app).delete(item).set("Authorization", owner).expect(204);
   });
 
   it("initializes disabled flag configurations and protects dependent records", async () => {
     const project = await createProject(owner);
     const path = base + "/" + project.id;
-    await pool.query("insert into feature_flags(project_id, key, name) values ($1,'checkout','Checkout')", [project.id]);
-    const result = await request(app).post(path + "/environments").set("Authorization", owner).send({ name: "QA" }).expect(201);
+    await pool.query(
+      "insert into feature_flags(project_id, key, name) values ($1,'checkout','Checkout')",
+      [project.id],
+    );
+    const result = await request(app)
+      .post(path + "/environments")
+      .set("Authorization", owner)
+      .send({ name: "QA" })
+      .expect(201);
     const environmentId = result.body.environment.id;
-    await request(app).delete(path + "/environments/" + environmentId).set("Authorization", owner).expect(409);
+    await request(app)
+      .delete(path + "/environments/" + environmentId)
+      .set("Authorization", owner)
+      .expect(409);
     await request(app).delete(path).set("Authorization", owner).expect(409);
-    expect((await pool.query("select enabled from flag_configurations where environment_id=$1", [environmentId])).rows)
-      .toEqual([{ enabled: false }]);
+    expect(
+      (
+        await pool.query(
+          "select enabled from flag_configurations where environment_id=$1",
+          [environmentId],
+        )
+      ).rows,
+    ).toEqual([{ enabled: false }]);
   });
 });
