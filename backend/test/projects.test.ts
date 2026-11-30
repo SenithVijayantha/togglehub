@@ -60,6 +60,134 @@ describe.skipIf(!adminUrl)("project management with PostgreSQL", () => {
     return response.body.project;
   }
 
+  describe("feature flag management", () => {
+    const input = { key: "new-checkout", name: "New Checkout", description: "Checkout preview" };
+    const collection = (id: string) => base + "/" + id + "/flags";
+    const item = (id: string) => "/api/v1/flags/" + id;
+    const createFlag = (projectId: string, key = input.key) =>
+      request(app).post(collection(projectId)).set("Authorization", owner).send({ ...input, key });
+
+    it("creates, lists and retrieves flags with ordered environment configurations", async () => {
+      const project = await createProject(owner);
+      const path = collection(project.id);
+      await request(app).get(path).set("Authorization", owner).expect(200, { flags: [] });
+      const first = await createFlag(project.id).expect(201);
+      await createFlag(project.id, "alpha_flag").expect(201);
+      await createFlag(project.id).expect(409);
+      const secondProject = await createProject(owner);
+      await createFlag(secondProject.id).expect(201);
+
+      const response = await request(app).get(path).set("Authorization", owner).expect(200);
+      expect(response.body.flags.map((flag: { key: string }) => flag.key)).toEqual(["alpha_flag", input.key]);
+      const detail = await request(app).get(item(first.body.flag.id)).set("Authorization", owner).expect(200);
+      expect(detail.body.flag).toEqual(response.body.flags[1]);
+      expect(detail.body.flag).toMatchObject({ ...input, projectId: project.id });
+      const ids = project.environments.map((environment: { id: string }) => environment.id).sort();
+      expect(detail.body.flag.configurations).toEqual(ids.map((environmentId: string) =>
+        expect.objectContaining({ environmentId, flagId: first.body.flag.id, projectId: project.id, enabled: false })));
+    });
+
+    it("validates IDs and bodies and only permits metadata edits", async () => {
+      const project = await createProject(owner);
+      const path = collection(project.id);
+      for (const body of [{ ...input, key: "New Checkout" }, { ...input, name: " " }, { ...input, ownerId: project.ownerId }]) {
+        await request(app).post(path).set("Authorization", owner).send(body).expect(400);
+      }
+      await request(app).get(collection("invalid")).set("Authorization", owner).expect(400);
+      await request(app).get(item("invalid")).set("Authorization", owner).expect(400);
+      const created = (await createFlag(project.id).expect(201)).body.flag;
+      const flagPath = item(created.id);
+      for (const body of [{}, { key: "changed" }, { enabled: true }, { projectId: project.id }]) {
+        await request(app).patch(flagPath).set("Authorization", owner).send(body).expect(400);
+      }
+      const result = await request(app).patch(flagPath).set("Authorization", owner).send({ name: "Updated" }).expect(200);
+      expect(result.body.flag).toMatchObject({ id: created.id, key: input.key, name: "Updated", description: input.description });
+      expect(Date.parse(result.body.flag.updatedAt)).toBeGreaterThan(Date.parse(created.updatedAt));
+      const cleared = await request(app).patch(flagPath).set("Authorization", owner).send({ description: null }).expect(200);
+      expect(cleared.body.flag.description).toBeNull();
+    });
+
+    it("requires authentication and hides other owners' projects, flags and configurations", async () => {
+      const project = await createProject(owner);
+      const path = collection(project.id);
+      const flag = (await createFlag(project.id).expect(201)).body.flag;
+      const flagPath = item(flag.id);
+      for (const [token, status] of [["", 401], [other, 404]] as const) {
+        await request(app).post(path).set("Authorization", token).send(input).expect(status);
+        await request(app).get(path).set("Authorization", token).expect(status);
+        await request(app).get(flagPath).set("Authorization", token).expect(status);
+        await request(app).patch(flagPath).set("Authorization", token).send({ name: "Other" }).expect(status);
+        await request(app).delete(flagPath).set("Authorization", token).expect(status);
+        await request(app).patch(flagPath + "/environments/" + project.environments[0].id)
+          .set("Authorization", token).send({ enabled: true }).expect(status);
+      }
+      await request(app).get(item(randomUUID())).set("Authorization", owner).expect(404);
+    });
+
+    it("sets a boolean state idempotently and isolates projects and environments", async () => {
+      const project = await createProject(owner);
+      const another = await createProject(owner);
+      const flag = (await createFlag(project.id).expect(201)).body.flag;
+      const path = item(flag.id);
+      const patch = (id: string, body: object) => request(app).patch(path + "/environments/" + id)
+        .set("Authorization", owner).send(body);
+      const environmentId = project.environments[0].id;
+      await patch("invalid", { enabled: true }).expect(400);
+      await patch(randomUUID(), { enabled: true }).expect(404);
+      await patch(another.environments[0].id, { enabled: true }).expect(404);
+      for (const body of [{}, { enabled: "true" }, { enabled: false, key: "extra" }]) {
+        await patch(environmentId, body).expect(400);
+      }
+      const enabled = await patch(environmentId, { enabled: true }).expect(200);
+      expect(enabled.body.configuration).toMatchObject({ enabled: true, environmentId, flagId: flag.id });
+      await patch(environmentId, { enabled: true }).expect(200, enabled.body);
+      const detail = await request(app).get(path).set("Authorization", owner).expect(200);
+      expect(detail.body.flag.configurations.filter((c: { enabled: boolean }) => c.enabled)).toEqual([enabled.body.configuration]);
+      const disabled = await patch(environmentId, { enabled: false }).expect(200);
+      expect(disabled.body.configuration.enabled).toBe(false);
+      expect(Date.parse(disabled.body.configuration.updatedAt)).toBeGreaterThan(Date.parse(enabled.body.configuration.updatedAt));
+    });
+
+    it("deletes configurations and retains evaluation history", async () => {
+      const project = await createProject(owner);
+      const flag = (await createFlag(project.id).expect(201)).body.flag;
+      await pool.query(`insert into evaluation_logs
+        (project_id, configuration_id, flag_key, environment_key, enabled, reason)
+        select project_id, id, $2, 'production', false, 'FLAG_DISABLED' from flag_configurations
+        where flag_id = $1 and environment_id = $3`, [flag.id, flag.key, project.environments.find((e: { key: string }) => e.key === "production").id]);
+      await request(app).delete(item(flag.id)).set("Authorization", owner).expect(204);
+      await request(app).delete(item(flag.id)).set("Authorization", owner).expect(404);
+      expect((await pool.query("select id from flag_configurations where flag_id=$1", [flag.id])).rows).toEqual([]);
+      expect((await pool.query("select configuration_id, flag_key from evaluation_logs where project_id=$1", [project.id])).rows)
+        .toEqual([{ configuration_id: null, flag_key: flag.key }]);
+    });
+
+    it("rolls back a flag when configuration initialization fails", async () => {
+      const project = await createProject(owner);
+      await pool.query("alter table flag_configurations add constraint fail_initialization check (enabled) not valid");
+      try {
+        await createFlag(project.id).expect(500);
+        expect((await pool.query("select id from feature_flags where project_id=$1", [project.id])).rows).toEqual([]);
+      } finally {
+        await pool.query("alter table flag_configurations drop constraint fail_initialization");
+      }
+    });
+
+    it("maintains one configuration per environment during concurrent creation", async () => {
+      const project = await createProject(owner);
+      const responses = await Promise.all([
+        createFlag(project.id), createFlag(project.id),
+        request(app).post(base + "/" + project.id + "/environments").set("Authorization", owner).send({ name: "Preview" }),
+      ]);
+      expect(responses.slice(0, 2).map(r => r.status).sort()).toEqual([201, 409]);
+      expect(responses[2].status).toBe(201);
+      const result = await request(app).get(collection(project.id)).set("Authorization", owner).expect(200);
+      expect(result.body.flags).toHaveLength(1);
+      const ids = [...project.environments, responses[2].body.environment].map(e => e.id).sort();
+      expect(result.body.flags[0].configurations).toEqual(ids.map(environmentId => expect.objectContaining({ environmentId, enabled: false })));
+    });
+  });
+
   it("limits access to owned projects and preserves stable keys across edits", async () => {
     await request(app).get(base).expect(401);
     const project = await createProject(owner);
