@@ -85,4 +85,4 @@ Rate limits are per IP and stored in memory per process. Deployments behind trus
 
 ## Tests
 
-Run `npm test` for the build and environment tests. To run the auth integration suite, set `AUTH_TEST_DATABASE_URL` in your shell and run `npm run test:auth`. Use a local or dedicated PostgreSQL server with a role that can create databases. The suite creates a randomly named database, applies migrations to it, and drops only that database at teardown. With no test URL, the integration suite is skipped.
+From `backend/`, run `npm test` to build and run the full suite. Set `AUTH_TEST_DATABASE_URL` in `backend/.env` or your shell to include the PostgreSQL integration tests. Run `npm run test:auth` or `npm run test:projects` to select one suite. Use a local or dedicated PostgreSQL server with a role that can create databases. Each suite creates a randomly named database, applies migrations, and drops that database at teardown. With no test URL, the PostgreSQL suites are skipped.

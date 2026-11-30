@@ -1,3 +1,4 @@
+import "dotenv/config";
 import { createHash, randomUUID } from "node:crypto";
 import type { Express } from "express";
 import jwt from "jsonwebtoken";

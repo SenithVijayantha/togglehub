@@ -6,6 +6,7 @@ import { requireAuthentication } from "../auth/auth.middleware";
 import * as controller from "./projects.controller";
 import { ManagementError } from "./projects.service";
 import { projectFlagsRouter } from "../flags/flags.route";
+import { environmentApiKeysRouter } from "../api-keys/api-keys.route";
 
 const router = express.Router();
 export const managementMiddleware = [
@@ -17,6 +18,10 @@ export const managementMiddleware = [
   express.json(),
 ];
 router.use(managementMiddleware);
+router.use(
+  "/:projectId/environments/:environmentId/api-keys",
+  environmentApiKeysRouter,
+);
 router.use("/:projectId/flags", projectFlagsRouter);
 router.post("/", controller.create);
 router.get("/", controller.list);
@@ -38,17 +43,20 @@ router.delete(
   controller.removeEnvironment,
 );
 
-export const handleManagementError: ErrorRequestHandler = (error: unknown, _req, res, next) => {
+export const handleManagementError: ErrorRequestHandler = (
+  error: unknown,
+  _req,
+  res,
+  next,
+) => {
   if (res.headersSent) return next(error);
   if (error instanceof ManagementError) {
     res.status(error.status).json({ error: error.message });
   } else if (error instanceof ZodError) {
-    res
-      .status(400)
-      .json({
-        error: "Invalid request",
-        fields: error.issues.map((issue) => issue.path.join(".")),
-      });
+    res.status(400).json({
+      error: "Invalid request",
+      fields: error.issues.map((issue) => issue.path.join(".")),
+    });
   } else if (
     error instanceof Error &&
     "status" in error &&

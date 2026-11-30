@@ -33,7 +33,7 @@ function details(environments: typeof defaultEnvironments) {
   };
 }
 const defaults = pagination.parse({});
-const query = pagination.extend({
+export const paginationQuery = pagination.extend({
   page: pagination.shape.page.openapi({
     type: "integer",
     minimum: 1,
@@ -70,7 +70,7 @@ managementRoute({
   summary: "List owned projects",
   description:
     "Returns one page ordered by creation time and ID. Supply only page and limit, using positive decimal digits without leading zeros. The response contains only the projects array.",
-  request: { query },
+  request: { query: paginationQuery },
   responses: {
     200: {
       description: "Page of project records.",
