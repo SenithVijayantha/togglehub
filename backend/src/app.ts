@@ -6,6 +6,7 @@ import { documentationRouter } from "./openapi/docs.route";
 import authRouter from "./modules/auth/auth.route";
 import projectsRouter, { handleManagementError, managementMiddleware } from "./modules/projects/projects.route";
 import { flagsRouter } from "./modules/flags/flags.route";
+import { apiKeysRouter } from "./modules/api-keys/api-keys.route";
 
 const app = express();
 
@@ -35,6 +36,7 @@ if (env.ENABLE_API_DOCS) app.use("/api", documentationRouter());
 
 apiV1.use("/auth", authRouter);
 apiV1.use("/projects", projectsRouter);
+apiV1.use("/api-keys", managementMiddleware, apiKeysRouter, handleManagementError);
 apiV1.use("/flags", managementMiddleware, flagsRouter, handleManagementError);
 
 apiV1.use(express.json());
