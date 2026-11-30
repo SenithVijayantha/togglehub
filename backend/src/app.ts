@@ -1,6 +1,8 @@
 import express from "express";
 import { pinoHttp } from "pino-http";
 import { logger } from "./logger";
+import { env } from "./config/env";
+import { documentationRouter } from "./openapi/docs.route";
 import authRouter from "./modules/auth/auth.route";
 import projectsRouter, { handleManagementError, managementMiddleware } from "./modules/projects/projects.route";
 import { flagsRouter } from "./modules/flags/flags.route";
@@ -29,6 +31,7 @@ app.use(pinoHttp({
 }));
 
 const apiV1 = express.Router();
+if (env.ENABLE_API_DOCS) app.use("/api", documentationRouter());
 
 apiV1.use("/auth", authRouter);
 apiV1.use("/projects", projectsRouter);

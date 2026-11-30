@@ -21,9 +21,11 @@ const positiveInteger = z
   .regex(/^[1-9]\d*$/)
   .transform(Number)
   .pipe(z.int().positive());
+export const maxPage = 1000000;
+export const maxLimit = 100;
 export const pagination = z.strictObject({
-  page: positiveInteger.pipe(z.number().max(1000000)).default(1),
-  limit: positiveInteger.pipe(z.number().max(100)).default(50),
+  page: positiveInteger.pipe(z.number().max(maxPage)).default(1),
+  limit: positiveInteger.pipe(z.number().max(maxLimit)).default(50),
 });
 export type Details = z.infer<typeof createProject>;
 export type Changes = z.infer<typeof updateDetails>;

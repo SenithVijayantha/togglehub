@@ -19,6 +19,22 @@ npm run dev
 | `NODE_ENV` | Set to `production` to enforce HTTPS-only refresh cookies. Defaults to `development` |
 | `PORT`, `LOG_LEVEL` | Default to `3000` and `info` |
 
+## Swagger UI and Postman
+
+Open [Swagger UI](http://localhost:3000/api/docs/) or download the [OpenAPI JSON](http://localhost:3000/api/openapi.json). Both URLs are public when enabled. Set `ENABLE_API_DOCS=true` or `false` and restart the backend to override the default. Development enables documentation by default. Production and test disable it.
+
+1. Use an existing account or execute **Register a user** with your own account details.
+2. Execute **Start a session** and copy the returned `accessToken`. Select **Authorize**, paste the token under `bearerAuth` without a `Bearer ` prefix, then select **Authorize** and **Close**.
+3. Execute **Get the current user** to check authentication. Use IDs returned by your own project, environment, and flag requests when testing management operations. Inaccessible resources return 404.
+
+Browsers set the `Origin` header and store and send the HttpOnly refresh cookie. Typing a different Origin or cookie value in Swagger UI cannot override browser behavior. For browser login, refresh, and logout, open the UI on the exact trusted origin configured by `CORS_ORIGIN`, for example through your development frontend's API proxy. With the default ports, the UI on port 3000 and the trusted frontend on port 5173 have different origins. Alternatively, log in with Postman and use the returned access token in Swagger UI. After refresh, replace the bearer token in **Authorize**.
+
+In Postman, select **Import**, paste the OpenAPI JSON URL or choose the downloaded file, and import it as a collection. Set the collection's base URL to the absolute API URL, such as `http://localhost:3000/api/v1`. Keep Postman's cookie jar enabled and send the configured `Origin` on refresh and logout.
+
+### Documenting a new endpoint
+
+Add a path in the feature's `*.openapi.ts` file, relative to the `/api/v1` server. Give it a unique operation ID, import its request validators, and describe the controller's response envelope, middleware errors, and authorization. Use `managementRoute` for routes behind the shared management middleware. New modules register with `src/openapi/registry.ts` and are imported by `src/openapi/document.ts`. Check the generated JSON and exercise the operation in Swagger UI.
+
 ## Authentication API
 
 All routes are under `/api/v1/auth`.
