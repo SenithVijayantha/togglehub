@@ -86,7 +86,7 @@ export async function update(ownerId: string, id: string, changes: Changes) {
  * @returns The action's result after commit. A rejected action rolls back the transaction.
  * @throws {ManagementError} 404 if the project is missing or belongs to another owner.
  */
-function withProject<T>(
+export function withProject<T>(
   ownerId: string,
   id: string,
   action: (tx: repo.Transaction) => Promise<T>,

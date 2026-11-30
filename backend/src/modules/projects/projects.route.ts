@@ -5,15 +5,19 @@ import { env } from "../../config/env";
 import { requireAuthentication } from "../auth/auth.middleware";
 import * as controller from "./projects.controller";
 import { ManagementError } from "./projects.service";
+import { projectFlagsRouter } from "../flags/flags.route";
 
 const router = express.Router();
-router.use(
+export const managementMiddleware = [
   cors({
     origin: env.CORS_ORIGIN,
     allowedHeaders: ["Authorization", "Content-Type"],
   }),
-);
-router.use(requireAuthentication, express.json());
+  requireAuthentication,
+  express.json(),
+];
+router.use(managementMiddleware);
+router.use("/:projectId/flags", projectFlagsRouter);
 router.post("/", controller.create);
 router.get("/", controller.list);
 router.get("/:projectId", controller.get);
@@ -34,7 +38,7 @@ router.delete(
   controller.removeEnvironment,
 );
 
-const handleError: ErrorRequestHandler = (error: unknown, _req, res, next) => {
+export const handleManagementError: ErrorRequestHandler = (error: unknown, _req, res, next) => {
   if (res.headersSent) return next(error);
   if (error instanceof ManagementError) {
     res.status(error.status).json({ error: error.message });
@@ -56,5 +60,5 @@ const handleError: ErrorRequestHandler = (error: unknown, _req, res, next) => {
     res.status(500).json({ error: "Project management request failed" });
   }
 };
-router.use(handleError);
+router.use(handleManagementError);
 export default router;

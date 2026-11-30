@@ -2,7 +2,8 @@ import express from "express";
 import { pinoHttp } from "pino-http";
 import { logger } from "./logger";
 import authRouter from "./modules/auth/auth.route";
-import projectsRouter from "./modules/projects/projects.route";
+import projectsRouter, { handleManagementError, managementMiddleware } from "./modules/projects/projects.route";
+import { flagsRouter } from "./modules/flags/flags.route";
 
 const app = express();
 
@@ -31,6 +32,7 @@ const apiV1 = express.Router();
 
 apiV1.use("/auth", authRouter);
 apiV1.use("/projects", projectsRouter);
+apiV1.use("/flags", managementMiddleware, flagsRouter, handleManagementError);
 
 apiV1.use(express.json());
 
