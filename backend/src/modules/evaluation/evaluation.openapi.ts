@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { error, json } from "../../openapi/common";
 import { registry } from "../../openapi/registry";
-import { flagParams } from "./evaluation.validation";
+import { evaluationQuery, flagParams } from "./evaluation.validation";
 
 const operation = {
   method: "get" as const,
@@ -29,7 +29,7 @@ registry.registerPath({
   summary: "Evaluate a flag in the API key's environment",
   description:
     "The key determines both project and environment. Each successful evaluation, including a disabled flag, attempts to record a history event before responding. History write failures still return the evaluated value.",
-  request: { params: flagParams },
+  request: { params: flagParams, query: evaluationQuery },
   responses: {
     ...errors,
     200: {
@@ -41,7 +41,7 @@ registry.registerPath({
       }),
     },
     400: {
-      description: "Invalid flag key or malformed path encoding.",
+      description: "Invalid flag key, targeting key, or path encoding.",
       content: {
         "application/json": {
           schema: {
@@ -65,11 +65,16 @@ registry.registerPath({
   ...operation,
   path: "/evaluate",
   operationId: "evaluateAllFlags",
+  request: { query: evaluationQuery },
   summary: "Evaluate every flag in the API key's environment",
   description:
     "Returns the complete snapshot without pagination. A best-effort bulk write records each included flag with the same timestamp. Inclusion indicates delivery in a snapshot. An empty snapshot records no events.",
   responses: {
     ...errors,
+    400: { description: "Invalid targeting key.", content: {
+      "application/json": { schema: { $ref: "#/components/schemas/ValidationError" },
+        example: { error: "Invalid request", fields: ["targetingKey"] } },
+    } },
     200: {
       description: "Environment-specific values indexed by flag key.",
       headers,
