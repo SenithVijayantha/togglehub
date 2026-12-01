@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { createHash, randomUUID } from "node:crypto";
 import { flagParams } from "../src/modules/evaluation/evaluation.validation";
+import { calculateBucket } from "../src/modules/evaluation/rollout";
 import { historyQuery } from "../src/modules/evaluation-history/evaluation-history.validation";
 import express from "express";
 import type { Express } from "express";
@@ -392,6 +393,8 @@ describe.skipIf(!adminUrl)("project management with PostgreSQL", () => {
           environmentKey: env.key,
           environmentName: env.name,
           result: true,
+          reason: "FLAG_ENABLED",
+          rolloutPercentage: 100,
           evaluatedAt: expect.any(String),
         });
         expect(Date.parse(first.evaluatedAt)).toBeLessThan(
@@ -503,6 +506,58 @@ describe.skipIf(!adminUrl)("project management with PostgreSQL", () => {
             )
           ).rowCount,
         ).toBe(0);
+      });
+
+      it("applies stable per-environment rollouts to single and bulk reads and snapshots the decision", async () => {
+        const project = await createProject(owner);
+        const [dev, prod] = project.environments;
+        const devKey = await issue(project.id, dev.id);
+        const prodKey = await issue(project.id, prod.id);
+        const flag = (await createFlag(project.id).expect(201)).body.flag;
+        const configPath = (environmentId: string) => item(flag.id) + "/environments/" + environmentId;
+        const patch = (environmentId: string, changes: object) => request(app)
+          .patch(configPath(environmentId)).set("Authorization", owner).send(changes);
+        for (const invalid of [-1, 101, 2.5, "25", true, null]) {
+          await patch(dev.id, { rolloutPercentage: invalid }).expect(400);
+        }
+        await expect(pool.query("update flag_configurations set rollout_percentage=101 where flag_id=$1",
+          [flag.id])).rejects.toMatchObject({ code: "23514" });
+        await request(app).patch(configPath(dev.id)).set("Authorization", other)
+          .send({ rolloutPercentage: 25 }).expect(404);
+        await patch(dev.id, { enabled: true, rolloutPercentage: 50 }).expect(200);
+        const full = await patch(prod.id, { enabled: true }).expect(200);
+        expect(full.body.configuration.rolloutPercentage).toBe(100);
+        await evaluate(single, prodKey.key).expect(200, { key: flag.key, enabled: true });
+        await evaluate(single, devKey.key).expect(200, { key: flag.key, enabled: false });
+        for (const url of [single, path]) {
+          for (const invalid of ["", "   ", "x".repeat(257), ["one", "two"]]) {
+            await evaluate(url, devKey.key).query({ targetingKey: invalid }).expect(400);
+          }
+        }
+        const subjects = Array.from({ length: 100 }, (_, i) => "visitor-" + i);
+        for (const enabled of [true, false]) {
+          const targetingKey = subjects.find(subject => (calculateBucket(flag.id, subject) < 50) === enabled);
+          expect(targetingKey).toBeDefined();
+          await evaluate(single, devKey.key).query({ targetingKey }).expect(200, { key: flag.key, enabled });
+          await evaluate(path, devKey.key).query({ targetingKey }).expect(200, { flags: { [flag.key]: enabled } });
+        }
+        const off = await patch(dev.id, { enabled: false }).expect(200);
+        expect(off.body.configuration.rolloutPercentage).toBe(50);
+        const zero = await patch(dev.id, { rolloutPercentage: 0 }).expect(200);
+        expect(zero.body.configuration.enabled).toBe(false);
+        await patch(dev.id, { rolloutPercentage: 0 }).expect(200, zero.body);
+        await evaluate(single, devKey.key).expect(200, { key: flag.key, enabled: false });
+        await patch(dev.id, { enabled: true }).expect(200);
+        await evaluate(single, devKey.key).expect(200, { key: flag.key, enabled: false });
+        const history = await request(app).get(base + "/" + project.id + "/evaluations")
+          .set("Authorization", owner).query({ environmentId: dev.id }).expect(200);
+        expect(history.body.data.map((e: { reason: string; rolloutPercentage: number; result: boolean }) =>
+          [e.reason, e.rolloutPercentage, e.result])).toEqual([
+          ["ROLLOUT_EXCLUDED", 0, false], ["FLAG_DISABLED", 0, false],
+          ["ROLLOUT_EXCLUDED", 50, false], ["ROLLOUT_EXCLUDED", 50, false],
+          ["ROLLOUT_MATCH", 50, true], ["ROLLOUT_MATCH", 50, true],
+          ["MISSING_TARGETING_KEY", 50, false],
+        ]);
       });
 
       it("isolates snapshots by project and environment and reads current management state", async () => {

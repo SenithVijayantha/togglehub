@@ -23,6 +23,8 @@ export function readConfigurations(scope: EvaluationScope, flagKey?: string) {
     db
       .select({
         key: featureFlags.key,
+        flagId: featureFlags.id,
+        rolloutPercentage: flagConfigurations.rolloutPercentage,
         enabled: flagConfigurations.enabled,
         configurationId: flagConfigurations.id,
         environmentKey: environments.key,

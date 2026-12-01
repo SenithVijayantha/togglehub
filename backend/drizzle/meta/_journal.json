@@ -22,6 +22,13 @@
       "when": 1795937787115,
       "tag": "0002_project_management",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796119202670,
+      "tag": "0003_percentage_rollouts",
+      "breakpoints": true
     }
   ]
 }

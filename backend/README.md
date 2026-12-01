@@ -94,6 +94,32 @@ Issue a key for each environment with `POST /api/v1/projects/{projectId}/environ
 3. Send a GET request to `{{baseUrl}}/api/v1/evaluate` with the same header. For a project with just this flag, expect `{"flags":{"new-checkout":false}}`. Bulk evaluation returns the complete environment snapshot in one response without pagination.
 4. Enable the Production configuration and repeat either GET to see the change. Revoke its key with a bearer-authenticated `DELETE /api/v1/api-keys/{apiKeyId}`. Subsequent evaluations with that key return `401`.
 
+## Percentage rollouts
+
+From `backend/`, run `npm run db:migrate` before deploying the updated backend. Existing configurations receive a 100% rollout and keep their current enabled state.
+
+Use the owner's bearer token to send `PATCH /api/v1/flags/{flagId}/environments/{environmentId}` with `{"enabled":true,"rolloutPercentage":25}`. The response includes both fields under `configuration`. You can send either field alone. Percentages must be integers from 0 through 100. Turning off the master switch preserves the percentage for the next time the flag is enabled.
+
+Pass a stable application subject identifier as an optional URL-encoded query parameter. It can identify a user, organization, or persistent anonymous visitor. Use an opaque identifier because request URLs can appear in upstream access logs. The value must contain a non-whitespace character and be at most 256 UTF-16 code units. Case and surrounding whitespace are significant.
+
+| Request with the environment's `X-API-Key` | Example response for a matching subject |
+| --- | --- |
+| `GET /api/v1/evaluate/new-checkout?targetingKey=visitor-123` | `{"key":"new-checkout","enabled":true}` |
+| `GET /api/v1/evaluate?targetingKey=visitor-123` | `{"flags":{"new-checkout":true,"dark-mode":false}}` |
+
+Each flag hashes the JSON array of its immutable UUID and the exact targeting key with SHA-256. Its first four bytes, read as an unsigned big-endian integer and scaled to `[0, 100)`, determine the subject's bucket. The same flag and subject keep their bucket across environments, flag display-name changes, and percentage updates. Increasing the threshold retains everyone previously included.
+
+| First applicable rule | Result | History reason |
+| --- | --- | --- |
+| Master switch off | false | `FLAG_DISABLED` |
+| Rollout 0% | false | `ROLLOUT_EXCLUDED` |
+| Rollout 100% | true | `FLAG_ENABLED` |
+| Partial rollout, targeting key omitted | false | `MISSING_TARGETING_KEY` |
+| Bucket strictly below the percentage | true | `ROLLOUT_MATCH` |
+| Bucket at or above the percentage | false | `ROLLOUT_EXCLUDED` |
+
+The percentage approximates the share of distinct subjects included. Request volume can differ because subjects send different numbers of requests. Evaluation history records the final boolean, decision reason, and configured percentage. Older events have a null percentage. Bucket assignments and raw targeting keys are excluded from history. Application endpoints still need their own authentication and authorization checks.
+
 ## Evaluation history
 
 Successful evaluations attempt an awaited history write before the API responds. Each event captures the boolean returned, stable flag and environment keys, and references to the configuration and authenticated API key. A bulk read writes one event per flag in a single statement with one timestamp. An empty snapshot, a failed evaluation, and a management edit produce zero events. Repeated evaluations produce separate events. A bulk event means the server evaluated the flag for a snapshot; only the client knows whether it used the feature.

@@ -13,5 +13,5 @@ flagsRouter.patch("/:flagId", controller.update);
 flagsRouter.delete("/:flagId", controller.remove);
 flagsRouter.patch(
   "/:flagId/environments/:environmentId",
-  controller.setEnabled,
+  controller.updateConfiguration,
 );

@@ -1,7 +1,7 @@
 import { db } from "../../db";
 import { ManagementError, withProject } from "../projects/projects.service";
 import type { Changes } from "../projects/projects.validation";
-import type { FlagInput } from "./flags.validation";
+import type { ConfigurationPatch, FlagInput } from "./flags.validation";
 import * as repo from "./flags.repository";
 
 /**
@@ -71,17 +71,17 @@ export function remove(ownerId: string, flagId: string) {
  * Sets one environment's flag state. Repeating the same state preserves the update timestamp.
  * @throws {ManagementError} 404 if the owner, flag, and environment do not identify a configuration.
  */
-export async function setEnabled(
+export async function updateConfiguration(
   ownerId: string,
   flagId: string,
   environmentId: string,
-  enabled: boolean,
+  changes: ConfigurationPatch,
 ) {
-  const configuration = await repo.setEnabled(
+  const configuration = await repo.updateConfiguration(
     ownerId,
     flagId,
     environmentId,
-    enabled,
+    changes,
   );
   if (!configuration)
     throw new ManagementError(404, "Flag configuration not found");

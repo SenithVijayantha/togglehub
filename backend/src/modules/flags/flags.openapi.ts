@@ -15,7 +15,7 @@ import {
   patchDetails,
   projectParams,
 } from "../projects/projects.openapi-models";
-import { createFlag, id, updateConfiguration } from "./flags.validation";
+import { createFlag, id, rolloutPercentage, updateConfiguration } from "./flags.validation";
 
 const collection = "/projects/{projectId}/flags";
 const item = "/flags/{flagId}";
@@ -29,6 +29,7 @@ const configuration = registry.register(
     flagId: uuid,
     environmentId: uuid,
     enabled: z.boolean(),
+    rolloutPercentage,
     ...timestamps,
   }),
 );
@@ -66,6 +67,7 @@ const configurationExample = {
   flagId: flagExample.id,
   environmentId: "e80fd589-9a3e-4d65-84e9-6c5dd660aa03",
   enabled: false,
+  rolloutPercentage: 100,
   ...dates,
 };
 const detailsExample = {
@@ -173,16 +175,16 @@ managementRoute({
   tags: ["Flag configurations"],
   summary: "Set a flag’s environment state",
   description:
-    "Sets the boolean state in an environment of the same owned project. Repeating the current value preserves the update timestamp.",
+    "Supply enabled, rolloutPercentage, or both. Enabled is the master switch. Each environment retains its percentage when disabled. Percentages are integers from 0 to 100. Repeating the current values preserves the update timestamp.",
   request: {
     params: params.extend({ environmentId: flagId }),
-    body: body(updateConfiguration, { enabled: true }),
+    body: body(updateConfiguration.openapi({ minProperties: 1 }), { enabled: true, rolloutPercentage: 25 }),
   },
   responses: {
     200: {
       description: "Updated configuration.",
       content: json(z.object({ configuration }), {
-        configuration: { ...configurationExample, enabled: true },
+        configuration: { ...configurationExample, enabled: true, rolloutPercentage: 25 },
       }),
     },
     404: missing("Flag configuration not found"),

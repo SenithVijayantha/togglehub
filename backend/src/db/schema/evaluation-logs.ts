@@ -1,6 +1,7 @@
 import {
   boolean,
   index,
+  integer,
   pgTable,
   text,
   timestamp,
@@ -31,6 +32,7 @@ export const evaluationLogs = pgTable(
     userId: text("user_id"),
     enabled: boolean("enabled").notNull(),
     reason: evaluationReason("reason").notNull(),
+    rolloutPercentage: integer("rollout_percentage"),
     evaluatedAt: timestamp("evaluated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

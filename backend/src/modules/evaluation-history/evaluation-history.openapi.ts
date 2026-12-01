@@ -8,6 +8,8 @@ import {
 } from "../../openapi/common";
 import { paginationQuery } from "../projects/projects.openapi";
 import { projectParams } from "../projects/projects.openapi-models";
+import { evaluationReason } from "../../db/schema/enums";
+import { rolloutPercentage } from "../flags/flags.validation";
 
 const timestamp = z.iso.datetime({ offset: true });
 const event = z.object({
@@ -20,6 +22,8 @@ const event = z.object({
   apiKeyId: uuid.nullable(),
   apiKeyName: z.string().nullable(),
   result: z.boolean(),
+  reason: z.enum(evaluationReason.enumValues),
+  rolloutPercentage: rolloutPercentage.nullable().describe("Percentage at evaluation time. Older events have null."),
   evaluatedAt: timestamp,
 });
 
@@ -68,6 +72,8 @@ managementRoute({
               apiKeyId: uuidExample,
               apiKeyName: "Backend",
               result: false,
+              reason: "ROLLOUT_EXCLUDED",
+              rolloutPercentage: 25,
               evaluatedAt: "2026-12-01T08:00:00.000Z",
             },
           ],
