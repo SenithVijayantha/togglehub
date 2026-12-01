@@ -94,6 +94,23 @@ Issue a key for each environment with `POST /api/v1/projects/{projectId}/environ
 3. Send a GET request to `{{baseUrl}}/api/v1/evaluate` with the same header. For a project with just this flag, expect `{"flags":{"new-checkout":false}}`. Bulk evaluation returns the complete environment snapshot in one response without pagination.
 4. Enable the Production configuration and repeat either GET to see the change. Revoke its key with a bearer-authenticated `DELETE /api/v1/api-keys/{apiKeyId}`. Subsequent evaluations with that key return `401`.
 
+## Evaluation history
+
+Successful evaluations attempt an awaited history write before the API responds. Each event captures the boolean returned, stable flag and environment keys, and references to the configuration and authenticated API key. A bulk read writes one event per flag in a single statement with one timestamp. An empty snapshot, a failed evaluation, and a management edit produce zero events. Repeated evaluations produce separate events. A bulk event means the server evaluated the flag for a snapshot; only the client knows whether it used the feature.
+
+If the insert fails, the server logs a warning and returns the evaluated values. History is best-effort telemetry and may have gaps. A database stall can delay the response while the write is pending.
+
+### Inspect history in Postman
+
+1. Use the evaluation requests above to read `new-checkout` once while enabled and once while disabled. Then fetch the bulk snapshot.
+2. Send `GET {{baseUrl}}/api/v1/projects/{{projectId}}/evaluations` with **Authorization → Bearer Token** and the project owner's access token. The response contains `data` and `pagination` with `page`, `limit`, filtered `total`, and `totalPages`. Both earlier values remain visible. Missing and inaccessible projects return 404.
+3. In **Params**, set `flagId`, `environmentId`, and `result=false` to inspect disabled evaluations for one flag and environment. Add `from` (inclusive) and `to` (exclusive) for a time window, for example `2026-12-01T00:00:00Z` to `2026-12-02T00:00:00Z`. Use ISO timestamps with timezone information. The server combines all supplied filters.
+4. Use `page=1&limit=20` and increment the page. Results are ordered by descending evaluation timestamp and then descending event ID. Pagination defaults to page 1 with 50 events and supports up to 100 per page. An empty page returns `data: []` with the filtered total.
+
+History retains the captured keys and result when a related flag or environment changes. Names in responses reflect the current records. Deleting a flag clears its configuration reference, so its historical flag ID becomes null and that ID filter no longer matches. The environment ID remains available while either the configuration or API key still identifies it. Revoking an API key preserves its ID and name. Physical deletion clears its reference. Management blocks deletion of environments with dependencies and projects with history. A direct database deletion of the project cascades to its history.
+
+History grows with evaluation traffic. Exact totals and deep offset pages can become expensive, and concurrent inserts can shift records between page requests. Future scaling options include cursor pagination, retention policies, partitioning, asynchronous processing with batched background writes, and aggregated tables for analytics.
+
 ## Tests
 
 From `backend/`, run `npm test` to build and run the full suite. Set `AUTH_TEST_DATABASE_URL` in `backend/.env` or your shell to include the PostgreSQL integration tests. Run `npm run test:auth` or `npm run test:projects` to select one suite. Use a local or dedicated PostgreSQL server with a role that can create databases. Each suite creates a randomly named database, applies migrations, and drops that database at teardown. With no test URL, the PostgreSQL suites are skipped.
