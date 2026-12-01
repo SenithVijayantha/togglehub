@@ -1,5 +1,5 @@
-import { DashboardEntry } from "@/features/auth/components/dashboard-entry";
+import { redirect } from "next/navigation";
 
-export default function Page() {
-  return <DashboardEntry />;
+export default function Home() {
+  redirect("/projects");
 }
