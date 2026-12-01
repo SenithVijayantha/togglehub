@@ -12,7 +12,13 @@ export const createFlag = createProject.extend({
 });
 /** Accepts a nonempty patch containing only the name, description, or both. */
 export const updateFlag = updateDetails;
-/** Requires a single boolean `enabled` field. */
-export const updateConfiguration = z.strictObject({ enabled: z.boolean() });
+export const rolloutPercentage = z.int().min(0).max(100);
+export const updateConfiguration = z.strictObject({
+  enabled: z.boolean().optional(),
+  rolloutPercentage: rolloutPercentage.optional(),
+}).refine(value => value.enabled !== undefined || value.rolloutPercentage !== undefined, {
+  message: "Supply enabled or rolloutPercentage",
+});
+export type ConfigurationPatch = z.infer<typeof updateConfiguration>;
 /** Validated input for creating a feature flag. */
 export type FlagInput = z.infer<typeof createFlag>;

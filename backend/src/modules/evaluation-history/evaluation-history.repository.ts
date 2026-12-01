@@ -16,6 +16,8 @@ export interface EvaluatedFlag {
   environmentKey: string;
   key: string;
   enabled: boolean;
+  rolloutPercentage: number;
+  reason: typeof evaluationLogs.$inferInsert.reason;
 }
 
 /** One parameterized payload avoids PostgreSQL's bind-parameter limit on large snapshots. */
@@ -26,13 +28,13 @@ export function insertEvents(
 ) {
   return db.execute(sql`
     insert into ${evaluationLogs}
-      (project_id, api_key_id, configuration_id, flag_key, environment_key, enabled, reason, evaluated_at)
+      (project_id, api_key_id, configuration_id, flag_key, environment_key, enabled, reason, rollout_percentage, evaluated_at)
     select ${scope.projectId}::uuid, ${scope.apiKeyId}::uuid, event."configurationId", event.key,
       event."environmentKey", event.enabled,
-      (case when event.enabled then 'FLAG_ENABLED' else 'FLAG_DISABLED' end)::evaluation_reason,
+      event.reason::evaluation_reason, event."rolloutPercentage",
       ${evaluatedAt.toISOString()}::timestamptz
     from jsonb_to_recordset(${JSON.stringify(flags)}::jsonb)
-      as event("configurationId" uuid, key text, "environmentKey" text, enabled boolean)
+      as event("configurationId" uuid, key text, "environmentKey" text, enabled boolean, reason text, "rolloutPercentage" integer)
   `);
 }
 
@@ -83,6 +85,8 @@ export function listEvents(
             apiKeyId: sql<string | null>`${apiKeys.id}`.as("key_id"),
             apiKeyName: sql<string | null>`${apiKeys.name}`.as("key_name"),
             result: log.enabled,
+            reason: log.reason,
+            rolloutPercentage: log.rolloutPercentage,
             evaluatedAt: log.evaluatedAt,
           })
           .from(log)

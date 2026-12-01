@@ -8,7 +8,7 @@ import {
 } from "../../db/schema";
 import { owned, type Transaction } from "../projects/projects.repository";
 import type { Changes } from "../projects/projects.validation";
-import type { FlagInput } from "./flags.validation";
+import type { ConfigurationPatch, FlagInput } from "./flags.validation";
 
 function ownedProjects(ownerId: string) {
   return db
@@ -145,18 +145,25 @@ export async function deleteFlag(
  * Sets the state for one flag and environment within an owned project.
  * @returns The configuration with its original timestamp for a repeated state, or `undefined` if no row matches.
  */
-export async function setEnabled(
+export async function updateConfiguration(
   ownerId: string,
   flagId: string,
   environmentId: string,
-  enabled: boolean,
+  changes: ConfigurationPatch,
 ) {
   // Both composite FKs bind the flag and environment to the configuration's project.
   const [configuration] = await db
     .update(flagConfigurations)
     .set({
-      enabled,
-      updatedAt: sql`case when ${flagConfigurations.enabled} = ${enabled}
+      ...changes,
+      updatedAt: sql`case when ${and(
+        changes.enabled === undefined
+          ? undefined
+          : eq(flagConfigurations.enabled, changes.enabled),
+        changes.rolloutPercentage === undefined
+          ? undefined
+          : eq(flagConfigurations.rolloutPercentage, changes.rolloutPercentage),
+      )}
       then ${flagConfigurations.updatedAt} else clock_timestamp() end`,
     })
     .where(

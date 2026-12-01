@@ -45,16 +45,16 @@ export const remove: RequestHandler = async (req, res) => {
   res.status(204).end();
 };
 
-/** Accepts an explicit boolean state and returns the updated environment configuration. */
-export const setEnabled: RequestHandler = async (req, res) => {
+/** Applies only the supplied fields to the environment configuration. */
+export const updateConfiguration: RequestHandler = async (req, res) => {
   const flagId = schema.id.parse(req.params.flagId);
   const environmentId = schema.id.parse(req.params.environmentId);
-  const { enabled } = schema.updateConfiguration.parse(req.body);
-  const configuration = await service.setEnabled(
+  const changes = schema.updateConfiguration.parse(req.body);
+  const configuration = await service.updateConfiguration(
     req.auth!.userId,
     flagId,
     environmentId,
-    enabled,
+    changes,
   );
   res.json({ configuration });
 };
