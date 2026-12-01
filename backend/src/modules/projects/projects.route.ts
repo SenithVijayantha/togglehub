@@ -1,10 +1,9 @@
-import express, { type ErrorRequestHandler } from "express";
+import express from "express";
 import cors from "cors";
-import { ZodError } from "zod";
+import { handleRequestError } from "../../http/errors";
 import { env } from "../../config/env";
 import { requireAuthentication } from "../auth/auth.middleware";
 import * as controller from "./projects.controller";
-import { ManagementError } from "./projects.service";
 import { projectFlagsRouter } from "../flags/flags.route";
 import { environmentApiKeysRouter } from "../api-keys/api-keys.route";
 
@@ -43,30 +42,8 @@ router.delete(
   controller.removeEnvironment,
 );
 
-export const handleManagementError: ErrorRequestHandler = (
-  error: unknown,
-  _req,
-  res,
-  next,
-) => {
-  if (res.headersSent) return next(error);
-  if (error instanceof ManagementError) {
-    res.status(error.status).json({ error: error.message });
-  } else if (error instanceof ZodError) {
-    res.status(400).json({
-      error: "Invalid request",
-      fields: error.issues.map((issue) => issue.path.join(".")),
-    });
-  } else if (
-    error instanceof Error &&
-    "status" in error &&
-    typeof error.status === "number" &&
-    [400, 413, 415].includes(error.status)
-  ) {
-    res.status(error.status).json({ error: "Invalid request body" });
-  } else {
-    res.status(500).json({ error: "Project management request failed" });
-  }
-};
+export const handleManagementError = handleRequestError(
+  "Project management request failed",
+);
 router.use(handleManagementError);
 export default router;

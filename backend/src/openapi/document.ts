@@ -7,6 +7,7 @@ import "../modules/projects/projects.openapi";
 import "../modules/projects/environments.openapi";
 import "../modules/flags/flags.openapi";
 import "../modules/api-keys/api-keys.openapi";
+import "../modules/evaluation/evaluation.openapi";
 import { version } from "../../package.json";
 
 // The health route follows express.json() and uses Express's default HTML error handler.
@@ -49,6 +50,7 @@ export function generateDocument() {
       "Feature flags",
       "Flag configurations",
       "API keys",
+      "Evaluation",
       "Health",
     ].map((name) => ({ name })),
   });

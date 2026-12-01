@@ -83,6 +83,17 @@ Refresh cookies are host-only, `HttpOnly`, `SameSite=Lax`, and scoped to the aut
 
 Rate limits are per IP and stored in memory per process. Deployments behind trusted proxies or across multiple instances should enforce shared limits at the edge and configure Express proxy trust for the actual topology. Expired session rows can be removed after expiry. Keep rotated rows until then so the app can detect replay.
 
+## Evaluate flags in Postman
+
+Use the management API with your bearer token to create a project and a flag named `new-checkout` with key `new-checkout`. Projects start with Development, Staging, and Production environments. Enable the flag in Development with `PATCH /api/v1/flags/{flagId}/environments/{environmentId}` and body `{"enabled":true}`. Production starts disabled.
+
+Issue a key for each environment with `POST /api/v1/projects/{projectId}/environments/{environmentId}/api-keys` and body `{"name":"Postman"}`. Save each response's one-time `key` value as a Postman secret.
+
+1. Create a GET request to `{{baseUrl}}/api/v1/evaluate/new-checkout`, where `baseUrl` is the backend origin. In **Authorization**, choose **API Key**, set the key name to `X-API-Key`, and add it to the header. Use the Development secret. Expect `200` with `{"key":"new-checkout","enabled":true}`.
+2. Switch only the secret to the Production key and send again. Expect `{"key":"new-checkout","enabled":false}`.
+3. Send a GET request to `{{baseUrl}}/api/v1/evaluate` with the same header. For a project with just this flag, expect `{"flags":{"new-checkout":false}}`. Bulk evaluation returns the complete environment snapshot in one response without pagination.
+4. Enable the Production configuration and repeat either GET to see the change. Revoke its key with a bearer-authenticated `DELETE /api/v1/api-keys/{apiKeyId}`. Subsequent evaluations with that key return `401`.
+
 ## Tests
 
 From `backend/`, run `npm test` to build and run the full suite. Set `AUTH_TEST_DATABASE_URL` in `backend/.env` or your shell to include the PostgreSQL integration tests. Run `npm run test:auth` or `npm run test:projects` to select one suite. Use a local or dedicated PostgreSQL server with a role that can create databases. Each suite creates a randomly named database, applies migrations, and drops that database at teardown. With no test URL, the PostgreSQL suites are skipped.

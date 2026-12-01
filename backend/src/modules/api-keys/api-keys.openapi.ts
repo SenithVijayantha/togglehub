@@ -21,7 +21,7 @@ registry.registerComponent("securitySchemes", "apiKeyAuth", {
   in: "header",
   name: "X-API-Key",
   description:
-    "Environment-scoped credential for future evaluation requests. Send one header containing the full key.",
+    "Environment-scoped credential for evaluation requests. Send one header containing the full key.",
 });
 const path = "/projects/{projectId}/environments/{environmentId}/api-keys";
 const tags = ["API keys"];

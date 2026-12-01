@@ -7,6 +7,7 @@ import authRouter from "./modules/auth/auth.route";
 import projectsRouter, { handleManagementError, managementMiddleware } from "./modules/projects/projects.route";
 import { flagsRouter } from "./modules/flags/flags.route";
 import { apiKeysRouter } from "./modules/api-keys/api-keys.route";
+import { evaluationRouter } from "./modules/evaluation/evaluation.route";
 
 const app = express();
 
@@ -35,6 +36,7 @@ const apiV1 = express.Router();
 if (env.ENABLE_API_DOCS) app.use("/api", documentationRouter());
 
 apiV1.use("/auth", authRouter);
+apiV1.use("/evaluate", evaluationRouter);
 apiV1.use("/projects", projectsRouter);
 apiV1.use("/api-keys", managementMiddleware, apiKeysRouter, handleManagementError);
 apiV1.use("/flags", managementMiddleware, flagsRouter, handleManagementError);
