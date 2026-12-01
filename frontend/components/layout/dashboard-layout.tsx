@@ -1,0 +1,248 @@
+"use client";
+import { useState, type ReactNode } from "react";
+import Link from "next/link";
+import { useParams, usePathname } from "next/navigation";
+import { useTheme } from "next-themes";
+import {
+  Boxes,
+  Folder,
+  PanelLeft,
+  Menu,
+  Layers,
+  Flag,
+  KeyRound,
+  History,
+  Settings,
+  LayoutDashboard,
+  ChevronsUpDown,
+  SunMoon,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useProject } from "@/features/projects/queries";
+import { ProjectDialog } from "@/features/projects/components/project-dialog";
+import { Modal } from "@/components/shared/modal";
+import { Notices } from "./notice";
+import { AccountMenu } from "./account-menu";
+import { ProjectSwitcher } from "./project-switcher";
+
+function Sidebar({
+  id,
+  name,
+  compact,
+  close,
+  switcher,
+}: {
+  id: string;
+  name: string;
+  compact: boolean;
+  close: () => void;
+  switcher: () => void;
+}) {
+  const path = usePathname(),
+    base = "/projects/" + id;
+
+  function item(label: string, Icon: LucideIcon, href?: string) {
+    const classes =
+      "flex min-h-9 items-center gap-2 rounded-md px-2 text-sm hover:bg-muted aria-[current=page]:bg-muted aria-[current=page]:font-semibold";
+    const content = (
+      <>
+        <Icon className="size-4 shrink-0" />
+        {!compact && label}
+      </>
+    );
+
+    return href ? (
+      <Link
+        key={label}
+        className={classes}
+        aria-label={label}
+        title={label}
+        aria-current={path === href ? "page" : undefined}
+        href={href}
+        onClick={close}
+      >
+        {content}
+      </Link>
+    ) : (
+      <button
+        key={label}
+        disabled
+        aria-label={label + " (coming soon)"}
+        title={label + " (coming soon)"}
+        className={classes + " text-muted-foreground opacity-60"}
+      >
+        {content}
+      </button>
+    );
+  }
+
+  return (
+    <div className="flex h-full flex-col gap-5 bg-sidebar p-3 text-sidebar-foreground">
+      <Link
+        href="/projects"
+        onClick={close}
+        title="ToggleHub"
+        className="flex items-center gap-2 px-1 font-semibold tracking-tight"
+      >
+        <Boxes className="size-6 shrink-0" />
+        {!compact && "ToggleHub"}
+      </Link>
+      <Button
+        variant="outline"
+        title="Switch project"
+        aria-label="Switch project"
+        onClick={switcher}
+        className="justify-between"
+      >
+        {!compact && (
+          <span className="truncate">{id ? name : "Switch project"}</span>
+        )}
+        <ChevronsUpDown />
+      </Button>
+      <nav aria-label="Dashboard navigation" className="grid gap-1">
+        {item("Projects", Folder, "/projects")}
+        {id && (
+          <>
+            {!compact && (
+              <p className="mt-4 px-2 text-xs text-muted-foreground">
+                Workspace
+              </p>
+            )}
+            {item("Overview", LayoutDashboard, base)}
+            {item("Feature Flags", Flag)}
+            {item("Environments", Layers)}
+            {item("API Keys", KeyRound)}
+            {item("Evaluation History", History)}
+            {!compact && (
+              <p className="mt-4 px-2 text-xs text-muted-foreground">
+                Settings
+              </p>
+            )}
+            {item("Project Settings", Settings, base + "/settings")}
+          </>
+        )}
+      </nav>
+      <AccountMenu compact={compact} />
+    </div>
+  );
+}
+
+export function DashboardLayout({ children }: { children: ReactNode }) {
+  const { projectId: id = "" } = useParams<{ projectId?: string }>(),
+    path = usePathname();
+
+  const project = useProject(id),
+    name = project.isError
+      ? "Unavailable project"
+      : project.data?.name || "Project";
+  const [compact, setCompact] = useState(false);
+  const [panel, setPanel] = useState<"mobile" | "switch" | "create" | null>(
+    null,
+  );
+  const { resolvedTheme, setTheme } = useTheme();
+  const sidebarProps = {
+    id,
+    name,
+    close: () => setPanel(null),
+    switcher: () => setPanel("switch"),
+  };
+  const settings = path.endsWith("/settings");
+  
+  return (
+    <Notices>
+      <div className="flex h-dvh">
+        <aside
+          className={
+            "hidden shrink-0 border-r md:block " + (compact ? "w-16" : "w-56")
+          }
+        >
+          <Sidebar {...sidebarProps} compact={compact} />
+        </aside>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="flex min-h-14 items-center gap-3 border-b px-4">
+            <Button
+              className="hidden md:inline-flex"
+              size="icon"
+              variant="ghost"
+              aria-expanded={!compact}
+              aria-label="Toggle sidebar"
+              onClick={() => setCompact(!compact)}
+            >
+              <PanelLeft />
+            </Button>
+            <Button
+              className="md:hidden"
+              size="icon"
+              variant="ghost"
+              aria-label="Open navigation"
+              onClick={() => setPanel("mobile")}
+            >
+              <Menu />
+            </Button>
+            <nav
+              aria-label="Breadcrumb"
+              className="flex min-w-0 items-center gap-2 text-sm"
+            >
+              <Link href="/projects">Projects</Link>
+              {id && (
+                <>
+                  /
+                  <Link className="truncate" href={"/projects/" + id}>
+                    {name}
+                  </Link>
+                </>
+              )}
+              {settings && <>/ Settings</>}
+            </nav>
+            <Button
+              className="ml-auto"
+              size="icon"
+              variant="ghost"
+              aria-label="Toggle theme"
+              onClick={() =>
+                setTheme(resolvedTheme === "dark" ? "light" : "dark")
+              }
+            >
+              <SunMoon />
+            </Button>
+          </header>
+          <main className="flex-1 overflow-auto">
+            <div className="mx-auto max-w-6xl p-4 sm:p-8">{children}</div>
+          </main>
+        </div>
+      </div>
+      {panel === "mobile" && (
+        <Modal label="Navigation" close={sidebarProps.close}>
+          <div className="flex justify-end">
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="Close navigation"
+              onClick={sidebarProps.close}
+            >
+              <X />
+            </Button>
+          </div>
+          <Sidebar {...sidebarProps} compact={false} />
+        </Modal>
+      )}
+      {panel === "switch" && (
+        <Modal label="Switch project" close={sidebarProps.close}>
+          <ProjectSwitcher
+            selected={id}
+            close={sidebarProps.close}
+            create={() => setPanel("create")}
+          />
+        </Modal>
+      )}
+      {panel === "create" && (
+        <ProjectDialog
+          operation={{ kind: "create" }}
+          close={sidebarProps.close}
+        />
+      )}
+    </Notices>
+  );
+}
