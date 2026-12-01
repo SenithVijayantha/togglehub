@@ -3,17 +3,8 @@ import { db } from "../../db";
 import * as repo from "./projects.repository";
 import type { Details, Changes } from "./projects.validation";
 
-/**
- * Carries the HTTP status and client-facing message for a project or environment error.
- */
-export class ManagementError extends Error {
-  constructor(
-    readonly status: 400 | 404 | 409,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+import { RequestError as ManagementError } from "../../http/errors";
+export { ManagementError };
 
 /**
  * Converts a display name to lowercase ASCII words separated by hyphens.
@@ -54,7 +45,7 @@ export async function create(ownerId: string, input: Details) {
 
 /**
  * Returns one page of the owner's projects, ordered by creation time and then ID.
- * @param ownerId - Id of the Project owner. 
+ * @param ownerId - Id of the Project owner.
  * @param page - One-based page number.
  * @param limit - Maximum number of projects per page.
  */
