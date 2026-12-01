@@ -1,4 +1,5 @@
 import axios from "axios";
+import { installAccess } from "@/features/auth/transport";
 import { env } from "./env";
 import { apiErrorResponse } from "@/types/api";
 
@@ -25,6 +26,8 @@ export const apiClient = axios.create({
   timeout: 10_000,
   headers: { Accept: "application/json" },
 });
+
+installAccess(apiClient);
 
 apiClient.interceptors.response.use(
   (response) => response,
