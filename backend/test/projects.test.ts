@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { createHash, randomUUID } from "node:crypto";
 import { flagParams } from "../src/modules/evaluation/evaluation.validation";
+import { historyQuery } from "../src/modules/evaluation-history/evaluation-history.validation";
 import express from "express";
 import type { Express } from "express";
 import pg from "pg";
@@ -28,6 +29,33 @@ it("validates evaluation keys with the same syntax and length as managed flags",
   expect(flagParams.parse({ flagKey: "a_b-1" })).toEqual({ flagKey: "a_b-1" });
   for (const flagKey of ["", "Bad", "a--b", "x".repeat(101)]) {
     expect(flagParams.safeParse({ flagKey }).success).toBe(false);
+  }
+});
+
+it("validates history pagination, booleans, identifiers and half-open time ranges", () => {
+  expect(
+    historyQuery.parse({
+      from: "2026-12-01T09:00:00.000001+01:00",
+      to: "2026-12-01T08:00:00.000002Z",
+    }).from,
+  ).toBe("2026-12-01T08:00:00.000001Z");
+  expect(historyQuery.parse({ result: "false" })).toMatchObject({
+    result: false,
+    page: 1,
+    limit: 50,
+  });
+  for (const query of [
+    { page: "0" },
+    { limit: "101" },
+    { environmentId: "bad" },
+    { flagId: "bad" },
+    { result: "0" },
+    { from: "2026-12-01T08:00:00" },
+    { to: "tomorrow" },
+    { extra: "1" },
+    { from: "2026-12-01T08:00:00Z", to: "2026-12-01T09:00:00+01:00" },
+  ]) {
+    expect(historyQuery.safeParse(query).success).toBe(false);
   }
 });
 
@@ -263,6 +291,9 @@ describe.skipIf(!adminUrl)("project management with PostgreSQL", () => {
           generateDocument,
         }: typeof import("../src/openapi/document") = require("../dist/openapi/document");
         const document = generateDocument();
+        expect(
+          document.paths["/projects/{projectId}/evaluations"]?.get?.security,
+        ).toEqual([{ bearerAuth: [] }]);
         for (const path of ["/evaluate", "/evaluate/{flagKey}"]) {
           const operation = document.paths[path]?.get;
           expect(operation?.security).toEqual([{ apiKeyAuth: [] }]);
@@ -295,6 +326,184 @@ describe.skipIf(!adminUrl)("project management with PostgreSQL", () => {
           id: String(response.body.apiKey.id),
         };
       }
+
+      it("pages and filters stored evaluations across configuration changes and deletions", async () => {
+        const project = await createProject(owner);
+        const env = project.environments[0];
+        const api = await issue(project.id, env.id);
+        const url = base + "/" + project.id + "/evaluations";
+        const read = () => request(app).get(url).set("Authorization", owner);
+        const empty = {
+          data: [],
+          pagination: { page: 1, limit: 50, total: 0, totalPages: 0 },
+        };
+        await evaluate(path, api.key).expect(200, { flags: {} });
+        await read().expect(200, empty);
+        const flag = (await createFlag(project.id).expect(201)).body.flag;
+        await createFlag(project.id, "secondary").expect(201);
+        const update = (enabled: boolean) =>
+          request(app)
+            .patch(item(flag.id) + "/environments/" + env.id)
+            .set("Authorization", owner)
+            .send({ enabled })
+            .expect(200);
+        await update(true);
+        await evaluate(single, api.key).expect(200, {
+          key: flag.key,
+          enabled: true,
+        });
+        await update(false);
+        await evaluate(single, api.key).expect(200, {
+          key: flag.key,
+          enabled: false,
+        });
+        await evaluate(single, api.key).expect(200);
+        await update(true);
+        const { db }: typeof import("../src/db") = require("../dist/db");
+        const write = vi.spyOn(db, "execute");
+        try {
+          await evaluate(path, api.key).expect(200, {
+            flags: { "new-checkout": true, secondary: false },
+          });
+          expect(write).toHaveBeenCalledTimes(1);
+        } finally {
+          write.mockRestore();
+        }
+        const page = (await read().expect(200)).body;
+        expect(page.pagination).toEqual({
+          page: 1,
+          limit: 50,
+          total: 5,
+          totalPages: 1,
+        });
+        const [a, b, disabled, repeated, first] = page.data;
+        expect(a.evaluatedAt).toBe(b.evaluatedAt);
+        expect(a.id > b.id).toBe(true);
+        expect([a.result, b.result].sort()).toEqual([false, true]);
+        expect(disabled.result).toBe(false);
+        expect(repeated.result).toBe(false);
+        expect(first).toEqual({
+          id: expect.any(String),
+          flagId: flag.id,
+          flagKey: flag.key,
+          apiKeyId: api.id,
+          apiKeyName: "Evaluation client",
+          environmentId: env.id,
+          environmentKey: env.key,
+          environmentName: env.name,
+          result: true,
+          evaluatedAt: expect.any(String),
+        });
+        expect(Date.parse(first.evaluatedAt)).toBeLessThan(
+          Date.parse(a.evaluatedAt),
+        );
+        const filtered = await read()
+          .query({
+            environmentId: env.id,
+            flagId: flag.id,
+            result: "false",
+            from: first.evaluatedAt,
+            to: a.evaluatedAt,
+            limit: "1",
+            page: "2",
+          })
+          .expect(200);
+        expect(filtered.body).toEqual({
+          data: [repeated],
+          pagination: { page: 2, limit: 1, total: 2, totalPages: 2 },
+        });
+        expect(
+          (
+            await read()
+              .query({ from: a.evaluatedAt, result: "true" })
+              .expect(200)
+          ).body.data,
+        ).toHaveLength(1);
+        expect((await read().query({ page: 20 }).expect(200)).body).toEqual({
+          data: [],
+          pagination: { page: 20, limit: 50, total: 5, totalPages: 1 },
+        });
+        const foreign = await createProject(owner);
+        const foreignFlag = (await createFlag(foreign.id).expect(201)).body
+          .flag;
+        const foreignKey = await issue(foreign.id, foreign.environments[0].id);
+        await evaluate(single, foreignKey.key).expect(200);
+        await read().query({ flagId: foreignFlag.id }).expect(200, empty);
+        await read()
+          .query({ environmentId: foreign.environments[0].id })
+          .expect(200, empty);
+        await read().query({ limit: 101 }).expect(400);
+        await request(app).get(url).expect(401);
+        await request(app).get(url).set("X-API-Key", api.key).expect(401);
+        await request(app).get(url).set("Authorization", other).expect(404);
+        await request(app)
+          .get(base + "/" + randomUUID() + "/evaluations")
+          .set("Authorization", owner)
+          .expect(404);
+        await request(app)
+          .delete("/api/v1/api-keys/" + api.id)
+          .set("Authorization", owner)
+          .expect(204);
+        await evaluate(single, api.key).expect(401);
+        await request(app)
+          .patch(base + "/" + project.id + "/environments/" + env.id)
+          .set("Authorization", owner)
+          .send({ name: "Renamed" })
+          .expect(200);
+        await request(app)
+          .delete(item(flag.id))
+          .set("Authorization", owner)
+          .expect(204);
+        const retained = (
+          await read().query({ environmentId: env.id }).expect(200)
+        ).body;
+        expect(retained.pagination.total).toBe(5);
+        expect(retained.data[4]).toEqual({
+          ...first,
+          flagId: null,
+          environmentName: "Renamed",
+        });
+      });
+
+      it("logs an insert failure and still returns the evaluation", async () => {
+        const project = await createProject(owner);
+        const api = await issue(project.id, project.environments[0].id);
+        await createFlag(project.id).expect(201);
+        const {
+          logger,
+        }: typeof import("../src/logger") = require("../dist/logger");
+        const warn = vi.spyOn(logger, "warn");
+        await pool.query(
+          "alter table evaluation_logs add constraint history_failure check (false) not valid",
+        );
+        try {
+          await evaluate(single, api.key).expect(200, {
+            key: "new-checkout",
+            enabled: false,
+          });
+          expect(warn).toHaveBeenCalledWith(
+            {
+              projectId: project.id,
+              environmentId: project.environments[0].id,
+              eventCount: 1,
+            },
+            "Failed to record evaluation history",
+          );
+        } finally {
+          warn.mockRestore();
+          await pool.query(
+            "alter table evaluation_logs drop constraint history_failure",
+          );
+        }
+        expect(
+          (
+            await pool.query(
+              "select id from evaluation_logs where project_id=$1",
+              [project.id],
+            )
+          ).rowCount,
+        ).toBe(0);
+      });
 
       it("isolates snapshots by project and environment and reads current management state", async () => {
         const project = await createProject(owner);
@@ -384,6 +593,28 @@ describe.skipIf(!adminUrl)("project management with PostgreSQL", () => {
           .get(collection(project.id))
           .set("X-API-Key", key)
           .expect(401);
+        await evaluate(single, key).expect(404);
+        const repository: typeof import("../src/modules/evaluation/evaluation.repository") = require("../dist/modules/evaluation/evaluation.repository");
+        const failure = vi
+          .spyOn(repository, "readConfigurations")
+          .mockImplementationOnce(() => {
+            throw new Error("Evaluation read failed");
+          });
+        try {
+          await evaluate(path, key).expect(500, {
+            error: "Feature flag evaluation failed",
+          });
+        } finally {
+          failure.mockRestore();
+        }
+        expect(
+          (
+            await pool.query(
+              "select id from evaluation_logs where project_id=$1",
+              [project.id],
+            )
+          ).rowCount,
+        ).toBe(0);
       });
 
       it("fails both reads when an environment configuration is missing", async () => {
@@ -401,6 +632,14 @@ describe.skipIf(!adminUrl)("project management with PostgreSQL", () => {
             error: "Feature flag evaluation failed",
           });
         }
+        expect(
+          (
+            await pool.query(
+              "select id from evaluation_logs where project_id=$1",
+              [project.id],
+            )
+          ).rowCount,
+        ).toBe(0);
         await evaluate(path + "/healthy", key).expect(200, {
           key: "healthy",
           enabled: false,

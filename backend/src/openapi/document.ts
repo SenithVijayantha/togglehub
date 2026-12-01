@@ -8,6 +8,7 @@ import "../modules/projects/environments.openapi";
 import "../modules/flags/flags.openapi";
 import "../modules/api-keys/api-keys.openapi";
 import "../modules/evaluation/evaluation.openapi";
+import "../modules/evaluation-history/evaluation-history.openapi";
 import { version } from "../../package.json";
 
 // The health route follows express.json() and uses Express's default HTML error handler.

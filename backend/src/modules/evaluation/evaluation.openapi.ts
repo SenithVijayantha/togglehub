@@ -28,7 +28,7 @@ registry.registerPath({
   operationId: "evaluateFlag",
   summary: "Evaluate a flag in the API key's environment",
   description:
-    "The key determines both project and environment. Disabled flags return 200.",
+    "The key determines both project and environment. Each successful evaluation, including a disabled flag, attempts to record a history event before responding. History write failures still return the evaluated value.",
   request: { params: flagParams },
   responses: {
     ...errors,
@@ -67,7 +67,7 @@ registry.registerPath({
   operationId: "evaluateAllFlags",
   summary: "Evaluate every flag in the API key's environment",
   description:
-    "Returns the complete snapshot in one unpaginated response so clients can look up any project flag locally. An empty project returns an empty flags object.",
+    "Returns the complete snapshot without pagination. A best-effort bulk write records each included flag with the same timestamp. Inclusion indicates delivery in a snapshot. An empty snapshot records no events.",
   responses: {
     ...errors,
     200: {
