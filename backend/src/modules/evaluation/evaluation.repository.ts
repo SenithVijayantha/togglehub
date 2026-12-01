@@ -1,6 +1,10 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "../../db";
-import { featureFlags, flagConfigurations } from "../../db/schema";
+import {
+  environments,
+  featureFlags,
+  flagConfigurations,
+} from "../../db/schema";
 import type { ApiKeyAuthContext } from "../api-keys/api-keys.middleware";
 
 /** Project and environment resolved from the authenticated API key. */
@@ -17,8 +21,20 @@ export type EvaluationScope = Pick<
 export function readConfigurations(scope: EvaluationScope, flagKey?: string) {
   return (
     db
-      .select({ key: featureFlags.key, enabled: flagConfigurations.enabled })
+      .select({
+        key: featureFlags.key,
+        enabled: flagConfigurations.enabled,
+        configurationId: flagConfigurations.id,
+        environmentKey: environments.key,
+      })
       .from(featureFlags)
+      .innerJoin(
+        environments,
+        and(
+          eq(environments.id, scope.environmentId),
+          eq(environments.projectId, featureFlags.projectId),
+        ),
+      )
       // Filtering by environment inside the join preserves flags that lack a matching configuration.
       .leftJoin(
         flagConfigurations,
