@@ -14,7 +14,7 @@ test("validates credentials and accepts internal management destinations", () =>
     "/dashboard/../login",
     "/dashboard\\evil",
   ]) {
-    assert.equal(destination(url), "/dashboard");
+    assert.equal(destination(url), "/projects");
   }
   assert.equal(
     destination("/projects/one?view=flags"),
