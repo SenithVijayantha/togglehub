@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { createHash, randomUUID } from "node:crypto";
+import { flagParams } from "../src/modules/evaluation/evaluation.validation";
 import express from "express";
 import type { Express } from "express";
 import pg from "pg";
@@ -21,6 +22,13 @@ it("generates independent 32-byte credentials and hashes the entire prefixed key
   expect(keyHash).toBe(createHash("sha256").update(key).digest("hex"));
   expect(hashApiKey(keyPrefix)).not.toBe(keyHash);
   expect(generateApiKey().key).not.toBe(key);
+});
+
+it("validates evaluation keys with the same syntax and length as managed flags", () => {
+  expect(flagParams.parse({ flagKey: "a_b-1" })).toEqual({ flagKey: "a_b-1" });
+  for (const flagKey of ["", "Bad", "a--b", "x".repeat(101)]) {
+    expect(flagParams.safeParse({ flagKey }).success).toBe(false);
+  }
 });
 
 const adminUrl = process.env.AUTH_TEST_DATABASE_URL;
@@ -64,6 +72,10 @@ describe.skipIf(!adminUrl)("project management with PostgreSQL", () => {
     vi.stubEnv("LOG_LEVEL", "silent");
     app = require("../dist/app").default;
     appPool = require("../dist/db").db.$client;
+    const database = await appPool.query<{ name: string }>(
+      "select current_database() as name",
+    );
+    expect(database.rows[0].name).toBe(name);
     owner = await authenticate("owner@example.test");
     other = await authenticate("other@example.test");
   }, 20000);
@@ -244,6 +256,157 @@ describe.skipIf(!adminUrl)("project management with PostgreSQL", () => {
         .post(collection(projectId))
         .set("Authorization", owner)
         .send({ ...input, key });
+
+    describe("evaluation API", () => {
+      it("documents both evaluation operations with environment key authentication", () => {
+        const {
+          generateDocument,
+        }: typeof import("../src/openapi/document") = require("../dist/openapi/document");
+        const document = generateDocument();
+        for (const path of ["/evaluate", "/evaluate/{flagKey}"]) {
+          const operation = document.paths[path]?.get;
+          expect(operation?.security).toEqual([{ apiKeyAuth: [] }]);
+          expect(operation?.responses).toHaveProperty("401");
+          expect(operation?.responses).toHaveProperty("500");
+        }
+        expect(document.components?.securitySchemes?.apiKeyAuth).toMatchObject({
+          type: "apiKey",
+          in: "header",
+          name: "X-API-Key",
+        });
+      });
+
+      const path = "/api/v1/evaluate";
+      const single = path + "/new-checkout";
+      const evaluate = (url: string, key: string) =>
+        request(app)
+          .get(url)
+          .set("X-API-Key", key)
+          .expect("Cache-Control", "no-store");
+
+      async function issue(projectId: string, environmentId: string) {
+        const response = await request(app)
+          .post(`${base}/${projectId}/environments/${environmentId}/api-keys`)
+          .set("Authorization", owner)
+          .send({ name: "Evaluation client" })
+          .expect(201);
+        return {
+          key: String(response.body.key),
+          id: String(response.body.apiKey.id),
+        };
+      }
+
+      it("isolates snapshots by project and environment and reads current management state", async () => {
+        const project = await createProject(owner);
+        const environment = (key: string) =>
+          project.environments.find(
+            (entry: { key: string }) => entry.key === key,
+          ).id;
+        const devId = environment("development");
+        const prodId = environment("production");
+        const dev = await issue(project.id, devId);
+        const prod = await issue(project.id, prodId);
+        await evaluate(path, dev.key).expect(200, { flags: {} });
+
+        const flag = await createFlag(project.id).expect(201);
+        await createFlag(project.id, "dark-mode").expect(201);
+        const enable = (id: string) =>
+          request(app)
+            .patch(item(flag.body.flag.id) + "/environments/" + id)
+            .set("Authorization", owner)
+            .send({ enabled: true })
+            .expect(200);
+        await enable(devId);
+
+        const second = await createProject(owner);
+        const external = await issue(second.id, second.environments[0].id);
+        await createFlag(second.id).expect(201);
+        await createFlag(second.id, "external-only").expect(201);
+        for (const [credential, enabled] of [
+          [dev, true],
+          [prod, false],
+        ] as const) {
+          const result = await evaluate(single, credential.key).expect(200, {
+            key: "new-checkout",
+            enabled,
+          });
+          await evaluate(path, credential.key).expect(200, {
+            flags: {
+              "new-checkout": result.body.enabled,
+              "dark-mode": false,
+            },
+          });
+        }
+        await evaluate(single, external.key).expect(200, {
+          key: "new-checkout",
+          enabled: false,
+        });
+        for (const key of ["external-only", "absent"]) {
+          await evaluate(path + "/" + key, dev.key).expect(404, {
+            error: "Feature flag not found",
+          });
+        }
+        await evaluate(single, prod.key)
+          .query({ projectId: second.id, environmentId: devId })
+          .set("X-Environment-Id", devId)
+          .send({ environmentId: devId })
+          .expect(200, { key: "new-checkout", enabled: false });
+        await enable(prodId);
+        await evaluate(single, prod.key).expect(200, {
+          key: "new-checkout",
+          enabled: true,
+        });
+        await request(app)
+          .delete("/api/v1/api-keys/" + prod.id)
+          .set("Authorization", owner)
+          .expect(204);
+        for (const url of [single, path])
+          await evaluate(url, prod.key).expect(401);
+        await evaluate(single, dev.key).expect(200);
+      });
+
+      it("authenticates before validation and keeps evaluation separate from management", async () => {
+        const project = await createProject(owner);
+        const { key } = await issue(project.id, project.environments[0].id);
+        for (const url of [path, single, path + "/Invalid!"]) {
+          await request(app)
+            .get(url)
+            .expect("Cache-Control", "no-store")
+            .expect(401);
+          await request(app).get(url).set("Authorization", owner).expect(401);
+          await evaluate(url, generateApiKey().key).expect(401);
+        }
+        await evaluate(path + "/Invalid!", key).expect(400, {
+          error: "Invalid request",
+          fields: ["flagKey"],
+        });
+        await request(app)
+          .get(collection(project.id))
+          .set("X-API-Key", key)
+          .expect(401);
+      });
+
+      it("fails both reads when an environment configuration is missing", async () => {
+        const project = await createProject(owner);
+        const environmentId = project.environments[0].id;
+        const { key } = await issue(project.id, environmentId);
+        const flag = await createFlag(project.id).expect(201);
+        await createFlag(project.id, "healthy").expect(201);
+        await pool.query(
+          "delete from flag_configurations where flag_id=$1 and environment_id=$2",
+          [flag.body.flag.id, environmentId],
+        );
+        for (const url of [path, single]) {
+          await evaluate(url, key).expect(500, {
+            error: "Feature flag evaluation failed",
+          });
+        }
+        await evaluate(path + "/healthy", key).expect(200, {
+          key: "healthy",
+          enabled: false,
+        });
+      });
+    });
 
     it("creates, lists and retrieves flags with ordered environment configurations", async () => {
       const project = await createProject(owner);
