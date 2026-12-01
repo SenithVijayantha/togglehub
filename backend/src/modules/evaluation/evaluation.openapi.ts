@@ -1,0 +1,81 @@
+import { z } from "zod";
+import { error, json } from "../../openapi/common";
+import { registry } from "../../openapi/registry";
+import { flagParams } from "./evaluation.validation";
+
+const operation = {
+  method: "get" as const,
+  tags: ["Evaluation"],
+  security: [{ apiKeyAuth: [] }],
+};
+const headers = {
+  "Cache-Control": { schema: { type: "string" as const, example: "no-store" } },
+};
+const errors = {
+  401: error(
+    "Authentication required",
+    "Send one active environment key in X-API-Key.",
+  ),
+  500: error(
+    "Feature flag evaluation failed",
+    "A required configuration is missing or evaluation failed.",
+  ),
+};
+
+registry.registerPath({
+  ...operation,
+  path: "/evaluate/{flagKey}",
+  operationId: "evaluateFlag",
+  summary: "Evaluate a flag in the API key's environment",
+  description:
+    "The key determines both project and environment. Disabled flags return 200.",
+  request: { params: flagParams },
+  responses: {
+    ...errors,
+    200: {
+      description: "Current boolean value.",
+      headers,
+      content: json(z.object({ key: z.string(), enabled: z.boolean() }), {
+        key: "new-checkout",
+        enabled: true,
+      }),
+    },
+    400: {
+      description: "Invalid flag key or malformed path encoding.",
+      content: {
+        "application/json": {
+          schema: {
+            oneOf: [
+              { $ref: "#/components/schemas/ValidationError" },
+              { $ref: "#/components/schemas/Error" },
+            ],
+          },
+          example: { error: "Invalid request", fields: ["flagKey"] },
+        },
+      },
+    },
+    404: error(
+      "Feature flag not found",
+      "The authenticated project has no flag with this key.",
+    ),
+  },
+});
+
+registry.registerPath({
+  ...operation,
+  path: "/evaluate",
+  operationId: "evaluateAllFlags",
+  summary: "Evaluate every flag in the API key's environment",
+  description:
+    "Returns the complete snapshot in one unpaginated response so clients can look up any project flag locally. An empty project returns an empty flags object.",
+  responses: {
+    ...errors,
+    200: {
+      description: "Environment-specific values indexed by flag key.",
+      headers,
+      content: json(z.object({ flags: z.record(z.string(), z.boolean()) }), {
+        flags: { "new-checkout": true, "dark-mode": false },
+      }),
+    },
+  },
+});
