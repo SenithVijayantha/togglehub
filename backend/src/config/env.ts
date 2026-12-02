@@ -12,6 +12,7 @@ const envSchema = z
       })
       .default("development"),
     ENABLE_API_DOCS: z.enum(["true", "false"]).optional(),
+    LOCAL_HTTP_COOKIES: z.enum(["true", "false"]).optional(),
     PORT: z
       .string()
       .regex(/^\d+$/, { error: portError })
@@ -57,6 +58,11 @@ const envSchema = z
         error: "must be fatal, error, warn, info, debug, trace, or silent",
       })
       .default("info"),
+  })
+  .refine((config) => config.LOCAL_HTTP_COOKIES !== "true" ||
+    /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(config.CORS_ORIGIN), {
+    path: ["LOCAL_HTTP_COOKIES"],
+    message: "requires a loopback HTTP CORS_ORIGIN",
   })
   .transform((config) => ({
     ...config,

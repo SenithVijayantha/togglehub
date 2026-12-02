@@ -20,6 +20,7 @@ const keys = [
 
 function loadEnv(overrides) {
   const subprocessEnv = { ...process.env };
+  delete subprocessEnv.LOCAL_HTTP_COOKIES;
   for (const key of keys) delete subprocessEnv[key];
   return spawnSync(
     process.execPath,
@@ -123,5 +124,15 @@ test("PostgreSQL URLs with missing hosts, invalid ports, or malformed escapes ar
     const result = loadEnv({ ...required, DATABASE_URL });
     assert.equal(result.status, 1);
     assert.match(result.stderr, /- DATABASE_URL /);
+  }
+});
+
+test("demo cookies require a loopback HTTP origin", () => {
+  const demo = { ...required, NODE_ENV: "production", LOCAL_HTTP_COOKIES: "true" };
+  assert.equal(loadEnv(demo).status, 0);
+  for (const CORS_ORIGIN of ["https://localhost", "http://localhost.example.com"]) {
+    const result = loadEnv({ ...demo, CORS_ORIGIN });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /LOCAL_HTTP_COOKIES/);
   }
 });

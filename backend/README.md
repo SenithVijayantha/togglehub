@@ -1,11 +1,10 @@
 # ToggleHub backend
 
-From `backend/`, copy `.env.example` to `.env`, set your local PostgreSQL credentials, and generate a random JWT secret. Keep the password in `DATABASE_URL` in sync with `POSTGRES_PASSWORD` when using Compose. URL-encode special characters in the URL password.
+Start PostgreSQL using the [root development instructions](../README.md#local-development). From `backend/`, copy `.env.example` to `.env`, set your local PostgreSQL credentials, and generate a random JWT secret. Keep the password in `DATABASE_URL` in sync with the root `POSTGRES_PASSWORD`. URL-encode special characters in the URL password.
 
 ```sh
 npm ci
 node -p "require('node:crypto').randomBytes(32).toString('base64url')"
-docker compose up -d --wait
 npm run db:migrate
 npm run dev
 ```
@@ -17,6 +16,7 @@ npm run dev
 | `JWT_EXPIRES_IN` | Access JWT lifetime. Defaults to `15m`, which is also the maximum. Accepts durations in seconds or minutes |
 | `CORS_ORIGIN` | Exact browser origin allowed to make credentialed auth requests. Defaults to `http://localhost:5173` |
 | `NODE_ENV` | Set to `production` to enforce HTTPS-only refresh cookies. Defaults to `development` |
+| `LOCAL_HTTP_COOKIES` | The local Compose demo sets this to `true` to allow HTTP refresh cookies with a loopback HTTP frontend origin. Leave unset or false for HTTPS deployments |
 | `PORT`, `LOG_LEVEL` | Default to `3000` and `info` |
 
 ## Swagger UI and Postman

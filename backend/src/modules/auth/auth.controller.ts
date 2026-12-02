@@ -6,7 +6,7 @@ import { loginSchema, registrationSchema } from "./auth.validation";
 
 const refreshCookieOptions: CookieOptions = {
   httpOnly: true,
-  secure: env.NODE_ENV === "production",
+  secure: env.NODE_ENV === "production" && env.LOCAL_HTTP_COOKIES !== "true",
   sameSite: "lax",
   path: refreshCookiePath,
 };
