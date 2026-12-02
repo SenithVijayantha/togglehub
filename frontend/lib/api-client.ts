@@ -19,6 +19,30 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Maps an Axios failure to an ApiError. Cancellations and unrecognized failures are returned unchanged,
+ * so callers that need to scrub request configuration must handle them separately.
+ */
+export function normalizeApiError(error: unknown): unknown {
+  // Preserve cancellation so callers can recognize an intentionally aborted request.
+  if (!axios.isAxiosError<unknown>(error) || axios.isCancel(error)) return error;
+  if (error.response) {
+    // Proxies can return HTML or an empty body. Keep the HTTP status even in that case.
+    const body = apiErrorResponse.safeParse(error.response.data);
+    return new ApiError(
+      body.data?.error ?? error.message,
+      "http",
+      error.response.status,
+      body.data?.fields,
+    );
+  }
+  // A timeout can also have a request object, so check its code before the network fallback.
+  if (error.code === "ETIMEDOUT" || error.code === "ECONNABORTED")
+    return new ApiError("The API request timed out.", "timeout");
+  if (error.request) return new ApiError("Could not reach the API.", "network");
+  return error;
+}
+
 /** Calls the configured Express API with browser credentials and a ten-second timeout. */
 export const apiClient = axios.create({
   baseURL: env.apiUrl,
@@ -32,25 +56,6 @@ installAccess(apiClient);
 apiClient.interceptors.response.use(
   (response) => response,
   (error: unknown) => {
-    // Preserve cancellation so callers can recognize an intentionally aborted request.
-    if (!axios.isAxiosError<unknown>(error) || axios.isCancel(error))
-      throw error;
-    if (error.response) {
-      // Proxies can return HTML or an empty body. Keep the HTTP status even in that case.
-      const body = apiErrorResponse.safeParse(error.response.data);
-      throw new ApiError(
-        body.data?.error ?? error.message,
-        "http",
-        error.response.status,
-        body.data?.fields,
-      );
-    }
-    // A timeout can also have a request object, so check its code before the network fallback.
-    if (error.code === "ETIMEDOUT" || error.code === "ECONNABORTED") {
-      throw new ApiError("The API request timed out.", "timeout");
-    }
-    if (error.request)
-      throw new ApiError("Could not reach the API.", "network");
-    throw error;
+    throw normalizeApiError(error);
   },
 );
