@@ -1,5 +1,6 @@
 "use client";
-import { useState, type ReactNode } from "react";
+import { Suspense, useState, type ReactNode } from "react";
+import { EnvironmentSelector } from "@/features/environments/components/environment-selector";
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
@@ -121,7 +122,7 @@ function Sidebar({
             )}
             {item("Overview", LayoutDashboard, base)}
             {item("Feature Flags", Flag)}
-            {item("Environments", Layers)}
+            {item("Environments", Layers, base + "/environments")}
             {item("API Keys", KeyRound)}
             {item("Evaluation History", History)}
             {!compact && (
@@ -157,7 +158,11 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
     close: () => setPanel(null),
     switcher: () => setPanel("switch"),
   };
-  const settings = path.endsWith("/settings");
+  const section = path.endsWith("/settings")
+    ? "Settings"
+    : path.endsWith("/environments")
+      ? "Environments"
+      : null;
 
   return (
     <Toaster timeout={4500}>
@@ -205,7 +210,7 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
                   <>
                     <BreadcrumbSeparator>/</BreadcrumbSeparator>
                     <BreadcrumbItem className="min-w-0">
-                      {settings ? (
+                      {section ? (
                         <BreadcrumbLink
                           className="truncate"
                           render={<Link href={"/projects/" + id} />}
@@ -220,18 +225,18 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
                     </BreadcrumbItem>
                   </>
                 )}
-                {settings && (
+                {section && (
                   <>
                     <BreadcrumbSeparator>/</BreadcrumbSeparator>
                     <BreadcrumbItem>
-                      <BreadcrumbPage>Settings</BreadcrumbPage>
+                      <BreadcrumbPage>{section}</BreadcrumbPage>
                     </BreadcrumbItem>
                   </>
                 )}
               </BreadcrumbList>
             </Breadcrumb>
             <Button
-              className="ml-auto"
+              className="ml-auto shrink-0"
               size="icon"
               variant="ghost"
               aria-label="Toggle theme"
@@ -242,6 +247,14 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
               <SunMoon />
             </Button>
           </header>
+          {id && project.data && (
+            <div className="flex min-h-11 items-center gap-3 border-b px-4">
+              <span className="text-xs text-muted-foreground">Environment</span>
+              <Suspense>
+                <EnvironmentSelector key={id} projectId={id} />
+              </Suspense>
+            </div>
+          )}
           <main className="flex-1 overflow-auto">
             <div className="mx-auto max-w-6xl p-4 sm:p-8">{children}</div>
           </main>
