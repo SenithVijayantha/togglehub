@@ -123,7 +123,7 @@ function Sidebar({
             {item("Overview", LayoutDashboard, base)}
             {item("Feature Flags", Flag, base + "/flags")}
             {item("Environments", Layers, base + "/environments")}
-            {item("API Keys", KeyRound)}
+            {item("API Keys", KeyRound, base + "/api-keys")}
             {item("Evaluation History", History)}
             {!compact && (
               <p className="mt-4 px-2 text-xs text-muted-foreground">
