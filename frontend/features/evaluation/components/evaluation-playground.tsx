@@ -8,6 +8,7 @@ import { LoadingState } from "@/components/shared/loading-state";
 import { EnvironmentBadge } from "@/features/environments/components/environment-badge";
 import type { Environment } from "@/features/environments/model";
 import { configurationFor, type FlagDetails } from "@/features/flags/model";
+import { invalidateEvaluationHistory } from "@/features/evaluation-history/queries";
 import { projectKeys } from "@/features/projects/model";
 import {
   apiKeyPattern,
@@ -110,6 +111,8 @@ export function EvaluationPlayground({
     const entry = { ...record, keyMatch: prefix.status };
     setHistory((current) => [entry, ...current].slice(0, historyLimit));
     setSelectedId(record.id);
+    // The evaluation wrote a history record, so evaluation history and analytics for this project are stale.
+    void invalidateEvaluationHistory(client, projectId);
   }
 
   function clearHistory() {

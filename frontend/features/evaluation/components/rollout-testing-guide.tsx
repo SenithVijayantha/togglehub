@@ -24,7 +24,7 @@ export function RolloutTestingGuide({
         ToggleHub uses deterministic user bucketing for percentage-based rollouts. Evaluating the same user
         identifier with the same flag configuration and bucketing inputs should produce a consistent result.
       </p>
-      <dl className="grid gap-3 sm:grid-cols-3">
+      <dl className="flex flex-col gap-3">
         <div className="space-y-1">
           <dt className="font-medium">Configured rollout</dt>
           <dd className="text-muted-foreground">

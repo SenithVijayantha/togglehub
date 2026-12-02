@@ -9,6 +9,8 @@ import { ContentSkeleton } from "@/components/shared/content-skeleton";
 import { ErrorState } from "@/components/shared/error-state";
 import { EnvironmentBadge } from "@/features/environments/components/environment-badge";
 import { useEnvironments } from "@/features/environments/queries";
+import { useSelectedEnvironment } from "@/features/environments/selection";
+import { FlagAnalyticsPanel } from "@/features/evaluation-history/components/flag-analytics-panel";
 import { validId } from "@/features/projects/model";
 import { useFlag } from "../queries";
 import { configurationFor } from "../model";
@@ -24,6 +26,7 @@ export function FlagDetailsPage({
 }) {
   const query = useFlag(projectId, flagId),
     envs = useEnvironments(projectId),
+    selected = useSelectedEnvironment(projectId),
     router = useRouter();
   const base = "/projects/" + projectId + "/flags";
   const back = (
@@ -146,6 +149,19 @@ export function FlagDetailsPage({
             );
           })}
         </div>
+      )}
+      {selected.active ? (
+        <FlagAnalyticsPanel
+          key={selected.active.id}
+          projectId={projectId}
+          environment={selected.active}
+          flag={flag}
+          configuration={configurationFor(flag, selected.active.id)}
+        />
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          Select an environment to see evaluation analytics for this flag.
+        </p>
       )}
     </article>
   );

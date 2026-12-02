@@ -126,7 +126,7 @@ function Sidebar({
             {item("Environments", Layers, base + "/environments")}
             {item("API Keys", KeyRound, base + "/api-keys")}
             {item("Playground", FlaskConical, base + "/playground")}
-            {item("Evaluation History", History)}
+            {item("Evaluation History", History, base + "/evaluation-history")}
             {!compact && (
               <p className="mt-4 px-2 text-xs text-muted-foreground">
                 Settings
@@ -168,7 +168,9 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
         ? "Feature flags"
         : path.split("/")[3] === "playground"
           ? "Playground"
-          : null;
+          : path.split("/")[3] === "evaluation-history"
+            ? "Evaluation history"
+            : null;
 
   return (
     <Toaster timeout={4500}>
