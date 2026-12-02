@@ -121,7 +121,7 @@ function Sidebar({
               </p>
             )}
             {item("Overview", LayoutDashboard, base)}
-            {item("Feature Flags", Flag)}
+            {item("Feature Flags", Flag, base + "/flags")}
             {item("Environments", Layers, base + "/environments")}
             {item("API Keys", KeyRound)}
             {item("Evaluation History", History)}
@@ -162,7 +162,9 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
     ? "Settings"
     : path.endsWith("/environments")
       ? "Environments"
-      : null;
+      : path.split("/")[3] === "flags"
+        ? "Feature flags"
+        : null;
 
   return (
     <Toaster timeout={4500}>
