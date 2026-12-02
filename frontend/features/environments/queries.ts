@@ -5,6 +5,7 @@ import { projectKeys, validId, type Patch } from "../projects/model";
 import { environmentsApi } from "./api";
 import type { CreateEnvironment, Environment } from "./model";
 import { ApiError } from "@/lib/api-client";
+import { flagKeys } from "@/features/flags/model";
 
 const listKey = (projectId: string) =>
   [...projectKeys.scope(projectId), "environments"] as const;
@@ -58,7 +59,10 @@ export function useEnvironmentMutation(projectId: string) {
           (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
         );
       });
-      await refresh();
+      await Promise.all([
+        refresh(),
+        op.kind !== "update" && client.invalidateQueries({queryKey: flagKeys.scope(projectId)}),
+      ]);
     },
     onError: async (error, op) => {
       if (error instanceof ApiError && error.status === 404) {
