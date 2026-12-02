@@ -72,10 +72,12 @@ export function ProjectSwitcher({
         <Link href="/projects" onClick={close} className="text-sm underline">
           All projects
         </Link>
-        <Button onClick={create}>Create project</Button>
-        <Button variant="outline" onClick={close}>
-          Close
-        </Button>
+        <div className="space-x-2">
+          <Button onClick={create}>Create project</Button>
+          <Button variant="outline" onClick={close}>
+            Close
+          </Button>
+        </div>
       </DialogFooter>
     </div>
   );
