@@ -7,6 +7,10 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ErrorState } from "@/components/shared/error-state";
 import { authApi } from "../api";
 import { browserSession } from "../session";
@@ -52,29 +56,19 @@ export function AuthPage({ registration = false }: { registration?: boolean }) {
     const error = form.formState.errors[key];
 
     return (
-      <div className="space-y-1.5">
-        <label htmlFor={key} className="text-sm font-medium">
-          {label}
-        </label>
-        <input
+      <Field data-invalid={!!error}>
+        <FieldLabel htmlFor={key}>{label}</FieldLabel>
+        <Input
           id={key}
           type={type}
           autoComplete={autoComplete}
           {...form.register(key)}
           aria-invalid={!!error}
           aria-describedby={error ? key + "-error" : undefined}
-          className="h-10 w-full border border-input bg-background px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive"
+          className="h-10 px-3 text-base"
         />
-        {error && (
-          <p
-            id={key + "-error"}
-            role="alert"
-            className="text-sm text-destructive"
-          >
-            {error.message}
-          </p>
-        )}
-      </div>
+        <FieldError id={key + "-error"}>{error?.message}</FieldError>
+      </Field>
     );
   }
 
@@ -92,9 +86,11 @@ export function AuthPage({ registration = false }: { registration?: boolean }) {
           {registration ? "Create your account" : "Sign in"}
         </h1>
         {!registration && params.get("registered") === "1" && (
-          <p role="status" className="text-sm">
-            Account created. Sign in to continue.
-          </p>
+          <Alert role="status">
+            <AlertDescription>
+              Account created. Sign in to continue.
+            </AlertDescription>
+          </Alert>
         )}
         <form
           className="space-y-4"
@@ -128,14 +124,14 @@ export function AuthPage({ registration = false }: { registration?: boolean }) {
               visible ? "text" : "password",
               "new-password",
             )}
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
+          <Field orientation="horizontal">
+            <Checkbox
+              id="show-password"
               checked={visible}
-              onChange={(e) => setVisible(e.target.checked)}
+              onCheckedChange={setVisible}
             />
-            Show password
-          </label>
+            <FieldLabel htmlFor="show-password">Show password</FieldLabel>
+          </Field>
           {mutation.error && <ErrorState message={mutation.error.message} />}
           <Button
             className="w-full"

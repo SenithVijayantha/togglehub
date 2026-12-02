@@ -1,6 +1,12 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
+import {
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import { Empty, EmptyDescription } from "@/components/ui/empty";
 import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/shared/error-state";
 import { LoadingState } from "@/components/shared/loading-state";
@@ -21,7 +27,11 @@ export function ProjectSwitcher({
 
   return (
     <div className="space-y-3">
-      <h2 className="text-lg font-semibold">Switch project</h2>
+      <DialogHeader>
+        <DialogTitle className="text-lg font-semibold">
+          Switch project
+        </DialogTitle>
+      </DialogHeader>
       {list.isError ? (
         <ErrorState
           message="Could not load projects."
@@ -44,7 +54,9 @@ export function ProjectSwitcher({
             ))}
           </ul>
           {!list.data.length && (
-            <p className="text-sm">No projects on this page.</p>
+            <Empty>
+              <EmptyDescription>No projects on this page.</EmptyDescription>
+            </Empty>
           )}
           <Pagination
             page={page}
@@ -56,7 +68,7 @@ export function ProjectSwitcher({
       ) : (
         <LoadingState />
       )}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+      <DialogFooter className="flex-row flex-wrap items-center border-t pt-3 sm:justify-between">
         <Link href="/projects" onClick={close} className="text-sm underline">
           All projects
         </Link>
@@ -64,7 +76,7 @@ export function ProjectSwitcher({
         <Button variant="outline" onClick={close}>
           Close
         </Button>
-      </div>
+      </DialogFooter>
     </div>
   );
 }

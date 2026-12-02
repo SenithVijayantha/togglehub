@@ -1,10 +1,15 @@
 "use client";
-import { useRef } from "react";
+import { useId, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api-client";
-import { useNotice } from "@/components/layout/notice";
+import { toast } from "@/components/ui/toast";
+import { Field, FieldLabel, FieldError } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { DialogFooter } from "@/components/ui/dialog";
+import { ErrorState } from "@/components/shared/error-state";
 import { projectForm, changes, type Project, type Values } from "../model";
 import { useSaveProject } from "../queries";
 
@@ -18,7 +23,7 @@ export function ProjectForm({
   onCancel?: () => void;
 }) {
   const save = useSaveProject(project?.id),
-    notify = useNotice(),
+    id = useId(),
     busy = useRef(false);
   const form = useForm<Values>({
     resolver: zodResolver(projectForm),
@@ -30,6 +35,8 @@ export function ProjectForm({
     },
   });
   const errors = form.formState.errors;
+
+  const Footer = onCancel ? DialogFooter : "div";
 
   return (
     <form
@@ -49,7 +56,9 @@ export function ProjectForm({
               name: saved.name,
               description: saved.description ?? "",
             });
-            notify(project ? "Project updated" : "Project created");
+            toast.add({
+              title: project ? "Project updated" : "Project created",
+            });
             onSaved?.(saved);
           } catch (error) {
             const field =
@@ -70,36 +79,31 @@ export function ProjectForm({
         })(event)
       }
     >
-      {(["name", "description"] as const).map((key) => (
-        <label key={key} className="grid gap-1.5 text-sm font-medium">
-          {key === "name" ? "Project name" : "Description (optional)"}
-          {key === "name" ? (
-            <input
-              {...form.register(key)}
-              aria-invalid={!!errors[key]}
-              className="border bg-background px-3 py-2"
-            />
-          ) : (
-            <textarea
-              {...form.register(key)}
-              aria-invalid={!!errors[key]}
-              rows={3}
-              className="border bg-background px-3 py-2"
-            />
-          )}
-          {errors[key] && (
-            <span role="alert" className="text-destructive">
-              {errors[key].message}
-            </span>
-          )}
-        </label>
-      ))}
-      {errors.root && (
-        <p role="alert" className="text-destructive">
-          {errors.root.message}
-        </p>
-      )}
-      <div className="flex justify-end gap-2">
+      {(["name", "description"] as const).map((key) => {
+        const fieldId = id + "-" + key;
+        const error = errors[key];
+        const props = {
+          ...form.register(key),
+          id: fieldId,
+          "aria-invalid": !!error,
+          "aria-describedby": error ? fieldId + "-error" : undefined,
+        };
+        return (
+          <Field key={key} data-invalid={!!error}>
+            <FieldLabel htmlFor={fieldId}>
+              {key === "name" ? "Project name" : "Description (optional)"}
+            </FieldLabel>
+            {key === "name" ? (
+              <Input {...props} className="h-9" />
+            ) : (
+              <Textarea {...props} rows={3} />
+            )}
+            <FieldError id={fieldId + "-error"}>{error?.message}</FieldError>
+          </Field>
+        );
+      })}
+      {errors.root?.message && <ErrorState message={errors.root.message} />}
+      <Footer className="flex justify-end gap-2">
         {onCancel && (
           <Button
             type="button"
@@ -123,7 +127,7 @@ export function ProjectForm({
               ? "Save changes"
               : "Create project"}
         </Button>
-      </div>
+      </Footer>
     </form>
   );
 }

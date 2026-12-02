@@ -1,10 +1,23 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { Folder, Plus } from "lucide-react";
+import { Ellipsis, Folder, Plus } from "lucide-react";
 import { ContentSkeleton } from "@/components/shared/content-skeleton";
 import { ErrorState } from "@/components/shared/error-state";
-import { EmptyState } from "@/components/shared/empty-state";
+import {
+  Empty,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+  EmptyDescription,
+} from "@/components/ui/empty";
+import { Card, CardDescription } from "@/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { useProjects } from "../queries";
 import { ProjectDialog, type Operation } from "./project-dialog";
@@ -14,7 +27,7 @@ export function ProjectsPage() {
   const [page, setPage] = useState(1);
   const [operation, setOperation] = useState<Operation | null>(null);
   const query = useProjects(page);
-  
+
   return (
     <section className="space-y-7">
       <header className="flex flex-wrap items-center justify-between gap-4">
@@ -39,66 +52,75 @@ export function ProjectsPage() {
       ) : (
         <>
           {query.data.length === 0 ? (
-            <EmptyState
-              icon={<Folder />}
-              title={page === 1 ? "No projects yet" : "No more projects"}
-              description={
-                page === 1
-                  ? "Create your first project to open its workspace."
-                  : "Return to the previous page to see projects."
-              }
-            />
+            <Empty>
+              <EmptyHeader>
+                <EmptyMedia>
+                  <Folder aria-hidden="true" />
+                </EmptyMedia>
+                <EmptyTitle>
+                  <h2>{page === 1 ? "No projects yet" : "No more projects"}</h2>
+                </EmptyTitle>
+                <EmptyDescription>
+                  {page === 1
+                    ? "Create your first project to open its workspace."
+                    : "Return to the previous page to see projects."}
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
           ) : (
             <ul className="grid gap-4 lg:grid-cols-2">
               {query.data.map((project) => (
-                <li
-                  key={project.id}
-                  className="min-w-0 rounded-lg border bg-card p-5"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <Link
-                      href={"/projects/" + project.id}
-                      className="min-w-0 break-words text-lg font-semibold hover:underline"
-                    >
-                      {project.name}
-                    </Link>
-                    <details className="relative">
-                      <summary
-                        aria-label={"Actions for " + project.name}
-                        className="cursor-pointer list-none px-2 font-bold"
+                <li key={project.id} className="min-w-0">
+                  <Card className="h-full gap-3 p-5">
+                    <div className="flex items-start justify-between gap-2">
+                      <Link
+                        href={"/projects/" + project.id}
+                        className="min-w-0 break-words text-lg font-semibold hover:underline"
                       >
-                        ···
-                      </summary>
-                      <div className="absolute right-0 z-10 grid w-36 gap-2 rounded border bg-popover p-3 text-left text-sm shadow-sm">
-                        <Link href={"/projects/" + project.id}>
-                          Open project
-                        </Link>
-                        {(["edit", "delete"] as const).map((kind) => (
-                          <button
-                            key={kind}
-                            className="text-left capitalize"
-                            onClick={(e) => {
-                              e.currentTarget
-                                .closest("details")
-                                ?.removeAttribute("open");
-                              setOperation({ kind, project });
-                            }}
+                        {project.name}
+                      </Link>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          aria-label={"Actions for " + project.name}
+                          render={<Button variant="ghost" size="icon" />}
+                        >
+                          <Ellipsis />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem
+                            render={<Link href={"/projects/" + project.id} />}
                           >
-                            {kind} project
-                          </button>
-                        ))}
-                      </div>
-                    </details>
-                  </div>
-                  <p className="my-3 line-clamp-2 break-words text-sm text-muted-foreground">
-                    {project.description || "No description"}
-                  </p>
-                  <div className="flex flex-wrap justify-between gap-2 border-t pt-3 text-xs text-muted-foreground">
-                    <code className="break-all">{project.key}</code>
-                    <span>
-                      Updated {new Date(project.updatedAt).toLocaleDateString()}
-                    </span>
-                  </div>
+                            Open project
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onClick={() =>
+                              setOperation({ kind: "edit", project })
+                            }
+                          >
+                            Edit project
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            variant="destructive"
+                            onClick={() =>
+                              setOperation({ kind: "delete", project })
+                            }
+                          >
+                            Delete project
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                    <CardDescription className="line-clamp-2 break-words text-sm">
+                      {project.description || "No description"}
+                    </CardDescription>
+                    <div className="flex flex-wrap justify-between gap-2 border-t pt-3 text-xs text-muted-foreground">
+                      <code className="break-all">{project.key}</code>
+                      <span>
+                        Updated{" "}
+                        {new Date(project.updatedAt).toLocaleDateString()}
+                      </span>
+                    </div>
+                  </Card>
                 </li>
               ))}
             </ul>

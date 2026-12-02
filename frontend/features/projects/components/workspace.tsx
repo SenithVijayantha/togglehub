@@ -6,26 +6,25 @@ import { Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ContentSkeleton } from "@/components/shared/content-skeleton";
 import { ErrorState } from "@/components/shared/error-state";
-import { useNotice } from "@/components/layout/notice";
+import { toast } from "@/components/ui/toast";
+import { Card } from "@/components/ui/card";
 import { useProject } from "../queries";
 import { validId, type Project } from "../model";
 import { ProjectForm } from "./project-form";
 import { ProjectDialog } from "./project-dialog";
 
 function Information({ project }: { project: Project }) {
-  const notify = useNotice();
-
   async function copy(value: string) {
     try {
       await navigator.clipboard.writeText(value);
-      notify("Copied to clipboard");
+      toast.add({ title: "Copied to clipboard" });
     } catch {
-      notify("Could not copy to clipboard");
+      toast.add({ title: "Could not copy to clipboard", type: "error" });
     }
   }
-  
+
   return (
-    <section className="rounded-lg border bg-card p-5">
+    <Card className="gap-0 p-5 text-base">
       <h2 className="mb-3 font-semibold">Project information</h2>
       <dl className="divide-y">
         {[
@@ -55,7 +54,7 @@ function Information({ project }: { project: Project }) {
           </div>
         ))}
       </dl>
-    </section>
+    </Card>
   );
 }
 
@@ -85,7 +84,7 @@ export function Workspace({
 
   if (!query.data) return <ContentSkeleton />;
   const project = query.data;
-  
+
   return (
     <article className="max-w-3xl space-y-6">
       <header>
@@ -99,14 +98,14 @@ export function Workspace({
         </p>
       </header>
       {settings && (
-        <section className="rounded-lg border bg-card p-5">
+        <Card className="gap-0 p-5 text-base">
           <h2 className="mb-4 font-semibold">General settings</h2>
           <ProjectForm key={id} project={project} />
-        </section>
+        </Card>
       )}
       <Information project={project} />
       {settings ? (
-        <section className="space-y-3 rounded-lg border border-destructive/40 p-5">
+        <Card className="items-start gap-3 p-5 text-base ring-destructive/40">
           <h2 className="font-semibold">Danger zone</h2>
           <p className="text-sm text-muted-foreground">
             Permanently remove this project and its environments.
@@ -114,7 +113,7 @@ export function Workspace({
           <Button variant="destructive" onClick={() => setDeleting(true)}>
             Delete project
           </Button>
-        </section>
+        </Card>
       ) : (
         <Link
           className="text-sm font-medium underline"

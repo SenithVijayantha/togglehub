@@ -16,14 +16,22 @@ import {
   LayoutDashboard,
   ChevronsUpDown,
   SunMoon,
-  X,
   type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useProject } from "@/features/projects/queries";
 import { ProjectDialog } from "@/features/projects/components/project-dialog";
-import { Modal } from "@/components/shared/modal";
-import { Notices } from "./notice";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { Toaster } from "@/components/ui/toast";
 import { AccountMenu } from "./account-menu";
 import { ProjectSwitcher } from "./project-switcher";
 
@@ -66,15 +74,16 @@ function Sidebar({
         {content}
       </Link>
     ) : (
-      <button
+      <Button
+        variant="ghost"
         key={label}
         disabled
         aria-label={label + " (coming soon)"}
         title={label + " (coming soon)"}
-        className={classes + " text-muted-foreground opacity-60"}
+        className={classes + " justify-start text-muted-foreground"}
       >
         {content}
-      </button>
+      </Button>
     );
   }
 
@@ -149,9 +158,9 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
     switcher: () => setPanel("switch"),
   };
   const settings = path.endsWith("/settings");
-  
+
   return (
-    <Notices>
+    <Toaster timeout={4500}>
       <div className="flex h-dvh">
         <aside
           className={
@@ -181,21 +190,46 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
             >
               <Menu />
             </Button>
-            <nav
-              aria-label="Breadcrumb"
-              className="flex min-w-0 items-center gap-2 text-sm"
-            >
-              <Link href="/projects">Projects</Link>
-              {id && (
-                <>
-                  /
-                  <Link className="truncate" href={"/projects/" + id}>
-                    {name}
-                  </Link>
-                </>
-              )}
-              {settings && <>/ Settings</>}
-            </nav>
+            <Breadcrumb className="min-w-0">
+              <BreadcrumbList className="flex-nowrap text-sm">
+                <BreadcrumbItem>
+                  {id ? (
+                    <BreadcrumbLink render={<Link href="/projects" />}>
+                      Projects
+                    </BreadcrumbLink>
+                  ) : (
+                    <BreadcrumbPage>Projects</BreadcrumbPage>
+                  )}
+                </BreadcrumbItem>
+                {id && (
+                  <>
+                    <BreadcrumbSeparator>/</BreadcrumbSeparator>
+                    <BreadcrumbItem className="min-w-0">
+                      {settings ? (
+                        <BreadcrumbLink
+                          className="truncate"
+                          render={<Link href={"/projects/" + id} />}
+                        >
+                          {name}
+                        </BreadcrumbLink>
+                      ) : (
+                        <BreadcrumbPage className="truncate">
+                          {name}
+                        </BreadcrumbPage>
+                      )}
+                    </BreadcrumbItem>
+                  </>
+                )}
+                {settings && (
+                  <>
+                    <BreadcrumbSeparator>/</BreadcrumbSeparator>
+                    <BreadcrumbItem>
+                      <BreadcrumbPage>Settings</BreadcrumbPage>
+                    </BreadcrumbItem>
+                  </>
+                )}
+              </BreadcrumbList>
+            </Breadcrumb>
             <Button
               className="ml-auto"
               size="icon"
@@ -213,36 +247,40 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
           </main>
         </div>
       </div>
-      {panel === "mobile" && (
-        <Modal label="Navigation" close={sidebarProps.close}>
-          <div className="flex justify-end">
-            <Button
-              size="icon"
-              variant="ghost"
-              aria-label="Close navigation"
-              onClick={sidebarProps.close}
-            >
-              <X />
-            </Button>
-          </div>
+      <Sheet
+        open={panel === "mobile"}
+        onOpenChange={(open) => {
+          if (!open) setPanel(null);
+        }}
+      >
+        <SheetContent side="left" className="overflow-y-auto">
+          <SheetTitle className="sr-only">Navigation</SheetTitle>
           <Sidebar {...sidebarProps} compact={false} />
-        </Modal>
-      )}
-      {panel === "switch" && (
-        <Modal label="Switch project" close={sidebarProps.close}>
+        </SheetContent>
+      </Sheet>
+      <Dialog
+        open={panel === "switch"}
+        onOpenChange={(open) => {
+          if (!open) setPanel(null);
+        }}
+      >
+        <DialogContent
+          showCloseButton={false}
+          className="max-h-[90dvh] overflow-y-auto p-6 sm:max-w-md"
+        >
           <ProjectSwitcher
             selected={id}
             close={sidebarProps.close}
             create={() => setPanel("create")}
           />
-        </Modal>
-      )}
+        </DialogContent>
+      </Dialog>
       {panel === "create" && (
         <ProjectDialog
           operation={{ kind: "create" }}
           close={sidebarProps.close}
         />
       )}
-    </Notices>
+    </Toaster>
   );
 }

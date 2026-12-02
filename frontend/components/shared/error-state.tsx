@@ -1,5 +1,6 @@
 "use client";
 
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 
 export function ErrorState({
@@ -11,9 +12,9 @@ export function ErrorState({
 }) {
   return (
     <div className="space-y-3">
-      <p role="alert" className="text-sm text-destructive">
-        {message}
-      </p>
+      <Alert variant="destructive">
+        <AlertDescription>{message}</AlertDescription>
+      </Alert>
       {onRetry && (
         <Button type="button" variant="outline" onClick={onRetry}>
           Try again
