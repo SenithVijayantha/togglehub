@@ -6,7 +6,12 @@ import { requireAuthentication } from "../auth/auth.middleware";
 import * as controller from "./projects.controller";
 import { projectFlagsRouter } from "../flags/flags.route";
 import { environmentApiKeysRouter } from "../api-keys/api-keys.route";
-import { list as listEvaluations } from "../evaluation-history/evaluation-history.controller";
+import {
+  list as listEvaluations,
+  summaryStats,
+  timeseriesStats,
+  topFlagStats,
+} from "../evaluation-history/evaluation-history.controller";
 
 const router = express.Router();
 export const managementMiddleware = [
@@ -19,6 +24,9 @@ export const managementMiddleware = [
 ];
 router.use(managementMiddleware);
 router.get("/:projectId/evaluations", listEvaluations);
+router.get("/:projectId/evaluations/summary", summaryStats);
+router.get("/:projectId/evaluations/timeseries", timeseriesStats);
+router.get("/:projectId/evaluations/flags", topFlagStats);
 router.use(
   "/:projectId/environments/:environmentId/api-keys",
   environmentApiKeysRouter,
