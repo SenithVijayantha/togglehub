@@ -256,7 +256,7 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
             </div>
           )}
           <main className="flex-1 overflow-auto">
-            <div className="mx-auto max-w-6xl p-4 sm:p-8">{children}</div>
+            <div className="mx-auto p-4">{children}</div>
           </main>
         </div>
       </div>
