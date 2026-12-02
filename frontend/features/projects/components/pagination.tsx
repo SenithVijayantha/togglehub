@@ -7,16 +7,23 @@ import {
 import { pageSize } from "../queries";
 
 interface Props {
+  label?: string;
   page: number;
   count: number;
   pending: boolean;
   change: (page: number) => void;
 }
-export function Pagination({ page, count, pending, change }: Props) {
+export function Pagination({
+  page,
+  count,
+  pending,
+  change,
+  label = "Project pages",
+}: Props) {
   if (page === 1 && count < pageSize) return null;
 
   return (
-    <PaginationNav aria-label="Project pages" className="border-t pt-3 text-xs">
+    <PaginationNav aria-label={label} className="border-t pt-3 text-xs">
       <PaginationContent className="w-full justify-between">
         <PaginationItem>
           <Button
